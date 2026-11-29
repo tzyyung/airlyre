@@ -27,6 +27,18 @@ export const FINGER_TEST_STEPS = [
   { id: 'fistTest', text: '雙手握拳', pose: { emoji: '270a' } },
 ];
 
+// 按鍵測試（按 G）：畫面上畫 4 個鍵，用右手四根手指按（使用者提議：先畫鍵、他來按、收資料）。
+// 收資料用來決定「哪一根手指按下去」要怎麼判斷；還沒有判斷規則，鍵只在指尖進到鍵裡時亮起來。
+// key：要按的鍵（0–3，由左到右，畫面是鏡像，右手的食指在最左邊）；'all' 是輪流按；null 是放著不按（對照組）
+export const PIANO_TEST_STEPS = [
+  { id: 'pianoHover', text: '右手放在鍵的上方，不要按', key: null },
+  { id: 'pianoIndex', text: '右手食指按第 1 個鍵，按 4 下', key: 0 },
+  { id: 'pianoMiddle', text: '右手中指按第 2 個鍵，按 4 下', key: 1 },
+  { id: 'pianoRing', text: '右手無名指按第 3 個鍵，按 4 下', key: 2 },
+  { id: 'pianoPinky', text: '右手小指按第 4 個鍵，按 4 下', key: 3 },
+  { id: 'pianoSeq', text: '右手四根手指輪流按 1、2、3、4', key: 'all' },
+];
+
 export class Calibration {
   // 準備 4 秒、記錄 2 秒：使用者回報記錄太長、換下一個姿勢太快
   constructor({ steps = CALIBRATION_STEPS, prepMs = 4000, recMs = 2000 } = {}) {

@@ -26,7 +26,7 @@ import { gauge, lineWidthFor, brightnessFactor, sustainFactor } from './core/str
 import { quantize, clicksBetween, slotSec, LoopRecorder, SLOTS_PER_BEAT, SLOTS_PER_BAR } from './core/beat.js';
 import { fitPuppet, FACE_POINTS } from './core/puppetFit.js';
 import { FaceLandmarker } from '@mediapipe/tasks-vision';
-import { Calibration, PINCH_TEST_STEPS, FINGER_TEST_STEPS } from './dev/calibration.js';
+import { Calibration, PINCH_TEST_STEPS, FINGER_TEST_STEPS, PIANO_TEST_STEPS } from './dev/calibration.js';
 import { poseSvg } from './dev/poseIcon.js';
 import { SceneFSM } from './core/fsm/sceneFsm.js';
 import { LessonFSM } from './core/fsm/lessonFsm.js';
@@ -1266,6 +1266,38 @@ function drawHud(now) {
   ].join('\n');
 }
 
+// 按鍵測試的 4 個鍵：畫面中間偏下（下方是校正說明框）。指尖進到鍵裡就亮起來，要按的鍵加外框。
+// 鍵的位置只跟畫面大小有關，分析紀錄時用同一個算法算回來（存檔裡有畫面大小）
+function pianoKeyRects() {
+  const w = Math.max(60, W * 0.05), gap = 8, total = 4 * w + 3 * gap;
+  const x0 = W / 2 - total / 2, top = H * 0.45, h = H * 0.17;
+  return [0, 1, 2, 3].map((i) => ({ x: x0 + i * (w + gap), y: top, w, h }));
+}
+function drawPianoKeys(now) {
+  if (calib.steps !== PIANO_TEST_STEPS) return;
+  const s = calib.status(now);
+  if (!s || s.phase === 'done') return;
+  const tips = [...hands.values()].filter((h) => h.visible).flatMap((h) => FINGERS.map((f) => h.tips[f.name]).filter(Boolean));
+  ctx2d.save();
+  pianoKeyRects().forEach((r, i) => {
+    const lit = tips.some((p) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h);
+    ctx2d.beginPath();
+    ctx2d.roundRect(r.x, r.y, r.w, r.h, 8);
+    ctx2d.fillStyle = lit ? '#fde68a' : 'rgba(255, 255, 255, 0.85)';
+    ctx2d.fill();
+    if (s.step.key === i || s.step.key === 'all') {
+      ctx2d.lineWidth = 4;
+      ctx2d.strokeStyle = '#7dd3fc';
+      ctx2d.stroke();
+    }
+    ctx2d.fillStyle = '#0b0d12';
+    ctx2d.font = '700 20px system-ui, sans-serif';
+    ctx2d.textAlign = 'center';
+    ctx2d.fillText(String(i + 1), r.x + r.w / 2, r.y + r.h - 14);
+  });
+  ctx2d.restore();
+}
+
 function drawCalibration(now) {
   const s = calib.status(now);
   calibEl.hidden = !s;
@@ -2261,6 +2293,7 @@ function frame() {
   drawRhythmTimeline(now);
   drawBeatTimeline(now);
   drawHud(now);
+  drawPianoKeys(now);
   drawCalibration(now);
 }
 
@@ -2437,6 +2470,12 @@ const COMMANDS = [
     calib.steps = FINGER_TEST_STEPS;
     calib.prepMs = 4000;
     calib.recMs = 3000;
+    calib.start(performance.now());
+  } },
+  { key: 'G', label: () => '按鍵測試（四個鍵）', run: () => {
+    calib.steps = PIANO_TEST_STEPS;
+    calib.prepMs = 4000;
+    calib.recMs = 5000; // 按 4 下需要時間
     calib.start(performance.now());
   } },
   // 除錯畫面輪流切換 關 → 小熊半透明 → 只有量測線（不畫小熊）
