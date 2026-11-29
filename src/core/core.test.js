@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fingerRatio, fingerRatio3D, FINGERS, FINGER_3D } from './fingers.js';
+import { fingerRatio, fingerRatio3D, FINGERS, FINGER_3D, relativeTipSpeed, FLICK_SPEED } from './fingers.js';
 import { OneEuroFilter } from './oneEuro.js';
 import { segmentIntersection } from './geometry.js';
 import { lengthToFrequency, quantizeToScale, noteName, PENTATONIC_MAJOR } from './pitch.js';
@@ -345,5 +345,24 @@ describe('真手實測重播：食指方向（fixtures/finger-orientation-2026-1
     expect(count.pointCamera.ext / count.pointCamera.n).toBeGreaterThan(0.95);
     expect(count.pointCameraSwipe.ext / count.pointCameraSwipe.n).toBeGreaterThan(0.95);
     expect(count.fistTest.ext).toBe(0);
+  });
+});
+
+describe('勾弦：指尖相對手腕的速度', () => {
+  const hand = (tipX, tipY, dx = 0) => {
+    const lm = Array.from({ length: 21 }, () => ({ x: 0, y: 0 }));
+    lm[0] = { x: 100 + dx, y: 300 };   // 手腕
+    lm[9] = { x: 100 + dx, y: 200 };   // 中指根部（手掌長 100）
+    lm[8] = { x: tipX + dx, y: tipY }; // 食指指尖
+    return lm;
+  };
+
+  it('手指勾過去（指尖相對手腕在 33ms 內移動半個手掌長）：速度約 15，超過門檻', () => {
+    const v = relativeTipSpeed(hand(100, 120), hand(100, 170), FINGERS[0], 33);
+    expect(v).toBeGreaterThan(FLICK_SPEED);
+  });
+
+  it('整隻手移過去、手指形狀不變（彎著的手指跟著手動）：相對速度是 0，不會誤撥', () => {
+    expect(relativeTipSpeed(hand(100, 260), hand(100, 260, 80), FINGERS[0], 33)).toBe(0);
   });
 });

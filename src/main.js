@@ -6,7 +6,7 @@ import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency, PUPPET_SIZES,
 import { pinchPoint, showsGrabHint } from './core/pinch.js';
 import { handReading } from './core/handSignals.js';
 import { Plucker } from './core/plucker.js';
-import { FINGERS, fingerRatio, fingerRatio3D, FINGER_3D } from './core/fingers.js';
+import { FINGERS, fingerRatio, fingerRatio3D, FINGER_3D, relativeTipSpeed, FLICK_SPEED } from './core/fingers.js';
 import { pickTarget, applyDrag, isOffscreen } from './core/editor.js';
 import { coverMapper } from './core/viewport.js';
 import { pluckVisuals } from './core/fx.js';
@@ -674,7 +674,9 @@ function handleHands(detected, now) {
       const wlm = worldOf.get(key);
       if (wlm) h.fingers[f.name].update(fingerRatio3D(wlm, f), now);
       else h.fingers[f.name].state = h.fingers2d[f.name].update(fingerRatio(lm, f), now);
-      const fingerOk = h.fingers[f.name].state === 'extended';
+      // 能撥：手指伸直，或正在勾（指尖相對手腕動得快，見 relativeTipSpeed）
+      const flick = h.prevLm && h.prevLmT !== undefined ? relativeTipSpeed(h.prevLm, lm, f, now - h.prevLmT) > FLICK_SPEED : false;
+      const fingerOk = h.fingers[f.name].state === 'extended' || flick;
       const before = { ...plucker.stats };
       const hitsBefore = pluckCount;
       // 不能撥的這一幀不丟掉上一幀的位置：快速劃過時畫面模糊，手指常被誤判成彎起來一幀
@@ -685,6 +687,8 @@ function handleHands(detected, now) {
       // 除錯：指尖路徑穿過弦卻沒觸發時，記下原因（使用者回報：手快速穿過弦卻沒觸發）
       diagnosePluckMiss(h, f.name, p, now, { handOk, fingerOk, before, hit: pluckCount > hitsBefore, key });
     }
+    h.prevLm = lm; // 下一幀算勾弦速度用
+    h.prevLmT = now;
   }
 }
 

@@ -25,3 +25,16 @@ export function fingerRatio(lm, finger) {
   const pip = distance(lm[0], lm[finger.pip]);
   return pip < 1e-6 ? 0 : distance(lm[0], lm[finger.tip]) / pip;
 }
+
+// 勾弦：指尖相對手腕的移動速度（手掌長／秒）。快速來回劃弦時食指會一伸一彎，劃過弦的那一刻常常正在彎
+// （實測 3D、2D 都顯示真的彎了），只允許伸直的手指撥就會漏掉。指尖相對手腕動得快，代表正在勾或刷，也算撥弦。
+// 實測（使用者存的三份紀錄）：勾過弦的那一刻 10% 低於 6.6、中位 12.6；手在動但手指形狀不變時中位 3.0、90% 低於 5.3
+// ⇒ 門檻 FLICK_SPEED 6。手指一直彎著、整隻手移過弦時指尖跟著手腕動，相對速度小，不會誤撥（使用者回報過收起的手指誤撥）
+export const FLICK_SPEED = 6;
+export function relativeTipSpeed(prevLm, lm, finger, dtMs) {
+  const palm = distance(lm[0], lm[9]);
+  if (palm < 1e-6 || dtMs <= 0) return 0;
+  const rx = lm[finger.tip].x - lm[0].x, ry = lm[finger.tip].y - lm[0].y;
+  const px = prevLm[finger.tip].x - prevLm[0].x, py = prevLm[finger.tip].y - prevLm[0].y;
+  return Math.hypot(rx - px, ry - py) / palm / (dtMs / 1000);
+}
