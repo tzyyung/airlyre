@@ -11,6 +11,7 @@ import { pickTarget, applyDrag, isOffscreen } from './core/editor.js';
 import { coverMapper } from './core/viewport.js';
 import { pluckVisuals } from './core/fx.js';
 import { isFist, fistMetrics } from './core/gesture.js';
+import { IncidentLog, isUnexpectedMiss, isDroppedHold } from './core/incidents.js';
 import { assignHands } from './core/handAssign.js';
 import { AppFSM } from './core/fsm/appFsm.js';
 import { HandFSM } from './core/fsm/handFsm.js';
@@ -463,6 +464,7 @@ function diagnosePluckMiss(h, finger, p, now, { handOk, fingerOk, before, hit, k
     : '沒有上一幀（剛恢復能撥）';
   const dt = now - prev.t;
   record({ t: Math.round(now), key, pluckMiss: { finger, reason, dt: Math.round(dt), speed: Math.round(distance(prev.p, p) / (dt / 1000)) } });
+  if (isUnexpectedMiss(reason)) incidents.report('pluckMiss', Math.round(now), { key, finger, reason });
 }
 
 function handlePlucks(tipKey, p, now) {
@@ -505,6 +507,9 @@ window.__diag = diag;
 const calib = new Calibration();
 const CALIBRATION_STEPS_ALL = calib.steps;
 window.__calib = calib;
+// 異常（拉弦中途掉、劃過弦沒出聲）前後的紀錄自動留一份，不用等使用者按 S（見 core/incidents.js）
+const incidents = new IncidentLog();
+window.__incidents = incidents.done;
 function record(entry) {
   diag.push(entry);
   if (diag.length > 1800) diag.shift();
@@ -641,6 +646,7 @@ function handleHands(detected, now) {
     });
   }
   if (seen.size === 0) record({ t: Math.round(now), hands: 0 });
+  incidents.tick(Math.round(now), diag);
 
   for (const h of hands.values()) if (h.fsm.pinching) lastInteractT = now;
   // 動作狀態機吃這一幀所有手的事件（距離門檻隨畫面寬度更新）
@@ -663,6 +669,10 @@ function handleHands(detected, now) {
         startDistance: Math.round(action.startDistance),
       },
     });
+  }
+
+  for (const [key, evs] of events) {
+    if (isDroppedHold(rolesBefore.get(key), evs)) incidents.report('dropped', Math.round(now), { key, role: rolesBefore.get(key), events: evs });
   }
 
   // 移除已離開的手
@@ -2465,6 +2475,7 @@ function saveDiagSnapshot() {
     video: { width: video.videoWidth, height: video.videoHeight },
     diag: diag.slice(),
     calib: calib.data.slice(),
+    incidents: incidents.done.slice(),
   };
   window.__snapshots.push(snap);
   if (window.__snapshots.length > 5) window.__snapshots.shift();
