@@ -1,0 +1,59 @@
+import { describe, it, expect } from 'vitest';
+import { SCALES, ROOTS, TIMBRES, DEFAULT_SETTINGS, normalizeSettings, rootFrequency } from './settings.js';
+import { quantizeToScale, noteName } from './pitch.js';
+
+describe('音階定義', () => {
+  it('每個音階都從主音開始、音程遞增、在一個八度內', () => {
+    for (const [id, s] of Object.entries(SCALES)) {
+      expect([id, s.steps[0]]).toEqual([id, 0]);
+      for (let i = 1; i < s.steps.length; i++) expect(s.steps[i]).toBeGreaterThan(s.steps[i - 1]);
+      expect(s.steps.at(-1)).toBeLessThan(12);
+    }
+  });
+
+  it('量化結果一定落在所選音階與調上', () => {
+    for (const [id, s] of Object.entries(SCALES)) {
+      for (let root = 0; root < 12; root++) {
+        for (let f = 100; f < 600; f *= 1.07) {
+          const { midi } = quantizeToScale(f, s.steps, root);
+          const degree = (((midi - root) % 12) + 12) % 12;
+          expect([id, root, s.steps.includes(degree)]).toEqual([id, root, true]);
+        }
+      }
+    }
+  });
+
+  it('D 小調：F 在音階內，F# 不在', () => {
+    expect(noteName(quantizeToScale(349.23, SCALES.minor.steps, 2).midi)).toBe('F4');
+    expect(noteName(quantizeToScale(369.99, SCALES.minor.steps, 2).midi)).not.toBe('F#4');
+  });
+});
+
+describe('主音頻率', () => {
+  it('最長的弦是第三八度的主音', () => {
+    expect(rootFrequency(0)).toBeCloseTo(130.81, 1); // C3
+    expect(rootFrequency(2)).toBeCloseTo(146.83, 1); // D3
+    expect(rootFrequency(9)).toBeCloseTo(220, 1); // A3
+  });
+});
+
+describe('normalizeSettings：讀回的設定不合法時用預設值', () => {
+  it('合法設定原樣保留', () => {
+    const s = { scale: 'minor', root: 2, timbre: 'guitar', view: 'puppet' };
+    expect(normalizeSettings(s)).toEqual(s);
+  });
+
+  it('壞掉或缺漏的欄位改用預設值', () => {
+    expect(normalizeSettings(null)).toEqual(DEFAULT_SETTINGS);
+    expect(normalizeSettings('垃圾')).toEqual(DEFAULT_SETTINGS);
+    expect(normalizeSettings({ scale: 'nope', root: 99, timbre: 5 })).toEqual(DEFAULT_SETTINGS);
+    expect(normalizeSettings({ scale: 'blues' })).toEqual({ ...DEFAULT_SETTINGS, scale: 'blues' });
+    expect(normalizeSettings({ root: 1.5 })).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('預設值本身合法', () => {
+    expect(SCALES[DEFAULT_SETTINGS.scale]).toBeTruthy();
+    expect(ROOTS[DEFAULT_SETTINGS.root]).toBeTruthy();
+    expect(TIMBRES[DEFAULT_SETTINGS.timbre]).toBeTruthy();
+  });
+});

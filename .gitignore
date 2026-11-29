@@ -1,0 +1,6 @@
+node_modules
+dist
+.playwright-mcp
+.DS_Store
+# 手部原始錄製（除錯用，留在本機；測試要用的部分已存到 src/core/fsm/fixtures/）
+recordings/

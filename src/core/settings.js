@@ -1,0 +1,36 @@
+import { VIEWS } from './view.js';
+
+// 音階、調、音色、畫面的設定與驗證（讀回的設定可能是舊版或被改壞，一律驗證後才用）
+
+// steps：相對主音的半音數
+export const SCALES = {
+  pentatonic: { name: '五聲音階', steps: [0, 2, 4, 7, 9] },
+  major: { name: '大調', steps: [0, 2, 4, 5, 7, 9, 11] },
+  minor: { name: '小調', steps: [0, 2, 3, 5, 7, 8, 10] },
+  pentatonicMinor: { name: '五聲小調', steps: [0, 3, 5, 7, 10] },
+  blues: { name: '藍調', steps: [0, 3, 5, 6, 7, 10] },
+};
+
+export const ROOTS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+export const TIMBRES = {
+  harp: { name: '豎琴' },
+  guitar: { name: '吉他' },
+  laser: { name: '雷射' },
+};
+
+// 畫面預設玩偶：保留背景、臉換成玩偶頭（使用者要求不上鏡）
+export const DEFAULT_SETTINGS = { scale: 'pentatonic', root: 0, timbre: 'harp', view: 'puppet' };
+
+export function normalizeSettings(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  return {
+    scale: Object.hasOwn(SCALES, s.scale) ? s.scale : DEFAULT_SETTINGS.scale,
+    root: Number.isInteger(s.root) && s.root >= 0 && s.root < 12 ? s.root : DEFAULT_SETTINGS.root,
+    timbre: Object.hasOwn(TIMBRES, s.timbre) ? s.timbre : DEFAULT_SETTINGS.timbre,
+    view: Object.hasOwn(VIEWS, s.view) ? s.view : DEFAULT_SETTINGS.view,
+  };
+}
+
+// 最長的弦 = 第三八度的主音（C3 = MIDI 48）
+export const rootFrequency = (root) => 440 * 2 ** ((48 + root - 69) / 12);

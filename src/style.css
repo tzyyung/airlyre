@@ -1,0 +1,451 @@
+:root {
+  --bg: #0b0d12;
+  --fg: #f1f5f9;
+  --muted: #94a3b8;
+  --accent: #7dd3fc;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  touch-action: none;
+}
+
+#cam {
+  display: none;
+}
+
+#intro {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  background: rgba(11, 13, 18, 0.92);
+  text-align: center;
+}
+
+#intro[hidden] {
+  display: none;
+}
+
+#intro h1 {
+  margin: 0 0 8px;
+  font-size: 40px;
+  letter-spacing: 0.08em;
+}
+
+#intro ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 18px;
+  line-height: 1.9;
+}
+
+#intro .tip {
+  margin: 4px 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+  border: 0;
+  border-radius: 999px;
+}
+
+/* 開始：圓形按鈕，指尖停留時外圈填滿（--p 由程式更新，0–1） */
+#start {
+  --p: 0;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  font-size: 22px;
+  font-weight: 600;
+  color: #0b0d12;
+  background:
+    radial-gradient(closest-side, var(--accent) 84%, transparent 86%),
+    conic-gradient(#ffffff calc(var(--p) * 360deg), rgba(255, 255, 255, 0.25) 0);
+}
+
+/* 開場等待手勢時：背景變透明，看得到自己的手 */
+#intro.title {
+  background: rgba(11, 13, 18, 0.4);
+}
+
+#title-hint {
+  margin: 4px 0 0;
+  font-size: 16px;
+  color: var(--fg);
+}
+
+#sound-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 120px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 10px 20px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.7);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+#start:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+#clear {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  padding: 8px 20px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--fg);
+}
+
+#clear[hidden],
+#guide[hidden],
+#pop[hidden],
+#sound-hint[hidden],
+#title-hint[hidden],
+#controls[hidden],
+#menu-btn[hidden],
+#panel[hidden],
+#notice[hidden],
+#hud[hidden],
+#calib[hidden] {
+  display: none;
+}
+
+#notice {
+  position: fixed;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 14px;
+}
+
+#hud {
+  position: fixed;
+  left: 16px;
+  top: 16px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #a7f3d0;
+  font: 12px/1.5 ui-monospace, monospace;
+}
+
+/* 校正模式提示（開發用） */
+#calib {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 12px 24px;
+  border-radius: 12px;
+  background: rgba(8, 10, 16, 0.92); /* 0.7 時後面的按鈕會透出來 */
+  font-size: 28px;
+  font-weight: 600;
+  text-align: center;
+}
+
+#calib[data-phase='rec'] {
+  color: #fca5a5;
+}
+#calib-pose:not(:empty) {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+#calib-text {
+  margin: 0;
+}
+/* 進度條（--p 由程式更新，0–1） */
+#calib-bar {
+  --p: 0;
+  height: 4px;
+  margin-top: 10px;
+  border-radius: 2px;
+  background: linear-gradient(to right, currentColor calc(var(--p) * 100%), rgba(255, 255, 255, 0.15) 0);
+}
+
+#controls {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  right: 120px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+#controls label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#controls select {
+  font: inherit;
+  color: var(--fg);
+  background: rgba(255, 255, 255, 0.12);
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+#controls option {
+  color: #0b0d12;
+}
+
+/* 回到選單：指尖停留時外圈填滿（--p 由程式更新，0–1） */
+#menu-btn {
+  --p: 0;
+  position: fixed;
+  right: 16px;
+  top: 16px;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  color: var(--fg);
+  background:
+    radial-gradient(closest-side, rgba(20, 24, 33, 0.9) 82%, transparent 84%),
+    conic-gradient(var(--accent) calc(var(--p) * 360deg), rgba(255, 255, 255, 0.18) 0);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* 選單與練習的提示 */
+#panel {
+  position: fixed;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  /* left: 50% 時可用寬度只剩右半邊，要明確給寬度，否則短句也會被擠成兩行 */
+  width: max-content;
+  max-width: calc(100vw - 2 * 104px);
+  padding: 10px 20px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  text-align: center;
+}
+
+#panel p {
+  margin: 0;
+}
+
+#panel-title {
+  font-size: 16px;
+  color: var(--muted);
+}
+
+#panel-title:empty,
+#panel-sub:empty {
+  display: none;
+}
+
+#panel-sub {
+  margin-top: 4px !important;
+  font-size: 18px;
+  color: #cbd5e1;
+}
+
+#panel-msg {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+@media (max-width: 520px) {
+  #panel {
+    top: 100px;
+    max-width: calc(100vw - 32px);
+  }
+  #panel-msg {
+    font-size: 22px;
+  }
+  #panel-sub {
+    font-size: 15px;
+  }
+}
+
+/* 關卡開場的「怎麼玩」說明卡（示範動畫畫在下方的畫布上） */
+#guide {
+  position: fixed;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 20px 32px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.62);
+  text-align: center;
+  pointer-events: none;
+}
+
+#guide p {
+  margin: 0;
+}
+
+#guide-title {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+#guide-goal {
+  margin-top: 8px !important;
+  font-size: 26px;
+  font-weight: 600;
+}
+
+#guide-how {
+  margin-top: 6px !important;
+  font-size: 20px;
+  color: var(--muted);
+}
+
+/* 答對、答錯的大字回饋 */
+#pop {
+  position: fixed;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  font-size: 64px;
+  font-weight: 800;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  animation: pop 1.3s ease-out forwards;
+}
+
+#pop.good {
+  color: #4ade80;
+}
+
+#pop.try {
+  color: #fbbf24;
+}
+
+@keyframes pop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  15% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+  30% { transform: translate(-50%, -50%) scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -60%); }
+}
+
+@media (max-width: 520px) {
+  #guide-title { font-size: 30px; }
+  #guide-goal { font-size: 20px; }
+  #guide-how { font-size: 16px; }
+  #pop { font-size: 44px; }
+}
+
+/* M：功能選單；H：按鍵說明（同一個面板，內容由程式依指令表產生） */
+#keys {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 20px 20px 16px;
+  border-radius: 16px;
+  background: #0f121a;
+  /* 面板外整片調暗：後面的文字不會透出來搶視線 */
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.6), 0 12px 40px rgba(0, 0, 0, 0.5);
+  z-index: 20;
+}
+#keys[hidden] {
+  display: none;
+}
+#keys-title {
+  margin: 0 0 12px;
+  font-size: 18px;
+  font-weight: 600;
+}
+#keys-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#keys-list li + li {
+  margin-top: 6px;
+}
+#keys-list button,
+#keys-list .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fg);
+  font-size: 15px;
+  text-align: left;
+}
+#keys-list button:hover:not(:disabled) {
+  background: rgba(125, 211, 252, 0.18);
+}
+#keys-list button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+#keys kbd {
+  flex: 0 0 auto;
+  min-width: 28px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--fg);
+  font: 13px/1.6 ui-monospace, monospace;
+  text-align: center;
+}
+#keys-foot {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}

@@ -1,0 +1,59 @@
+// 校正模式（開發用，按 K 啟動）：依序提示手勢，每個先準備再記錄，資料標上手勢名稱。
+// 每個手勢附示意圖（pose：Noto Emoji 的手勢圖，見 poseIcon.js），準備時先顯示出來。
+// 用來依實測資料決定手勢判斷的量法與門檻，資料也會做成回歸測試。
+export const CALIBRATION_STEPS = [
+  { id: 'thumbsUp', text: '雙手比讚', pose: { emoji: '1f44d', flip: 'right' } },
+  { id: 'fist', text: '雙手輕輕握拳', pose: { emoji: '270a' } },
+  { id: 'fistTight', text: '雙手用力握緊', pose: { emoji: '270a', mark: 'squeeze' } },
+  { id: 'fistThumbSide', text: '雙手握拳，大拇指貼在拳頭側邊', pose: { emoji: '270a' } },
+  // 側握拳這一步已拿掉：提示圖與文字使用者都看不懂，使用者選擇不做（側握拳的實測資料已在 gesture.test.js）
+  { id: 'thumbsUpSideView', text: '雙手側面比讚', pose: { emoji: '1f44d', flip: 'right' } },
+  { id: 'pinchCurled', text: '雙手捏住，其他三指收起', pose: { emoji: '1f90f' } },
+  { id: 'open', text: '雙手張開', pose: { emoji: '1f590' } },
+];
+
+// 捏合測試（按 J）：只動其他三指時，捏合會不會被誤判成放開（使用者回報）
+export const PINCH_TEST_STEPS = [
+  { id: 'pinchStill', text: '雙手捏住，不要動', pose: { emoji: '1f44c' } },
+  { id: 'pinchWiggle', text: '雙手捏住，另外三根手指動一動，不要放開', pose: { emoji: '1f44c', mark: 'wiggle' } },
+];
+
+export class Calibration {
+  // 準備 4 秒、記錄 2 秒：使用者回報記錄太長、換下一個姿勢太快
+  constructor({ steps = CALIBRATION_STEPS, prepMs = 4000, recMs = 2000 } = {}) {
+    Object.assign(this, { steps, prepMs, recMs });
+    this.startT = null;
+    this.data = [];
+  }
+
+  start(t) {
+    this.startT = t;
+    this.data = [];
+  }
+
+  get active() {
+    return this.startT !== null;
+  }
+
+  // 目前進度：{ phase: 'prep' | 'rec' | 'done', step, remainingMs }
+  status(t) {
+    if (this.startT === null) return null;
+    const per = this.prepMs + this.recMs;
+    const elapsed = t - this.startT;
+    // 還沒開始（開始時間設在未來）：算第一步的準備，多等的時間加進倒數
+    if (elapsed < 0) return { phase: 'prep', step: this.steps[0], remainingMs: this.prepMs - elapsed };
+    const i = Math.floor(elapsed / per);
+    if (i >= this.steps.length) return { phase: 'done' };
+    const inStep = elapsed - i * per;
+    const step = this.steps[i];
+    return inStep < this.prepMs
+      ? { phase: 'prep', step, remainingMs: this.prepMs - inStep }
+      : { phase: 'rec', step, remainingMs: per - inStep };
+  }
+
+  // 記錄中才收資料
+  record(t, entry) {
+    const s = this.status(t);
+    if (s?.phase === 'rec') this.data.push({ label: s.step.id, ...entry });
+  }
+}

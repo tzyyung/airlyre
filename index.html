@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>空中拉弦</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 24 28 8' stroke='%237dd3fc' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <video id="cam" playsinline muted></video>
+
+    <section id="intro">
+      <h1>空中拉弦</h1>
+      <ol>
+        <li>開始後，撥一條弦選擇模式</li>
+        <li>雙手靠近捏住，拉開成一條弦，放開就固定</li>
+        <li>弦越短，音越高</li>
+        <li>伸直手指撥過去</li>
+        <li>捏住弦的一端可以拉長縮短，捏住弦身可以移動，拖出畫面就刪除</li>
+        <li>雙手握拳停一下，清空所有弦</li>
+      </ol>
+      <p class="tip">光從前方照過來，手離鏡頭約一隻手臂</p>
+      <button id="start">開始</button>
+      <p id="title-hint" hidden>把食指停在「開始」上</p>
+    </section>
+
+    <p id="sound-hint" hidden>點一下畫面開啟聲音</p>
+    <p id="notice" hidden>鏡頭沒有開啟。可以先用滑鼠玩：按住 Shift 拖曳拉弦，拖曳弦的一端或弦身調整，移動滑鼠撥弦。</p>
+    <button id="clear" hidden>清空</button>
+    <button id="menu-btn" hidden>選單</button>
+    <div id="guide" hidden>
+      <p id="guide-title"></p>
+      <p id="guide-goal"></p>
+      <p id="guide-how"></p>
+    </div>
+    <p id="pop" hidden></p>
+    <div id="panel" hidden>
+      <p id="panel-title"></p>
+      <p id="panel-msg"></p>
+      <p id="panel-sub"></p>
+    </div>
+    <form id="controls" hidden>
+      <label>音階 <select id="scale"></select></label>
+      <label>調 <select id="root"></select></label>
+      <label>音色 <select id="timbre"></select></label>
+      <label>畫面 <select id="view"></select></label>
+    </form>
+    <div id="keys" hidden role="dialog" aria-labelledby="keys-title">
+      <p id="keys-title"></p>
+      <ul id="keys-list"></ul>
+      <p id="keys-foot"></p>
+    </div>
+    <pre id="hud" hidden></pre>
+    <div id="calib" hidden>
+      <div id="calib-pose"></div>
+      <p id="calib-text"></p>
+      <div id="calib-bar"></div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
