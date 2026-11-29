@@ -43,3 +43,12 @@ export function keyUnderTip(p, rects, { margin = 0.3 } = {}) {
   const r = rects[k];
   return p.y >= r.y - margin * r.h && p.y <= r.y + (1 + margin) * r.h ? k : -1;
 }
+
+// 手指名稱（使用者：「你用手指頭來寫好了」——數字 1–5 不直覺，改寫名稱）。index 是鋼琴指法的號碼
+export const FINGER_NAMES = ['', '拇指', '食指', '中指', '無名指', '小指'];
+export const FINGER_SHORT = ['', '拇', '食', '中', '無', '小']; // 五線譜上空間小，寫一個字
+export const HAND_NAMES = { L: '左手', R: '右手' };
+
+// 起始位置（初學的五指位置）：右手拇指放 Do，其他手指依序往右；低音 Sol 用左手拇指。key 是第幾級
+export const HOME_POSITION = { [-3]: { hand: 'L', finger: 1 }, 0: { hand: 'R', finger: 1 }, 1: { hand: 'R', finger: 2 }, 2: { hand: 'R', finger: 3 }, 3: { hand: 'R', finger: 4 }, 4: { hand: 'R', finger: 5 } };
+export const homeOfKey = (i) => HOME_POSITION[PIANO_DEGREES[i]] ?? null;

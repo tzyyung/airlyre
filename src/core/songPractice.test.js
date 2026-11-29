@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { SongPractice } from './songPractice.js';
 import { TWO_TIGERS, songNotes } from './songs.js';
-import { pianoKeyboardNotes, keyUnderX, keyUnderTip, degreeMidi } from './piano.js';
+import { pianoKeyboardNotes, keyUnderX, keyUnderTip, degreeMidi, homeOfKey, FINGER_NAMES } from './piano.js';
 import { noteName } from './pitch.js';
 import { SCALES } from './settings.js';
 
@@ -31,6 +31,17 @@ describe('連續的鍵盤：低 Sol 到 La 共 9 個鍵', () => {
     expect(keyUnderTip({ x: 130, y: 525 }, rects)).toBe(0); // 鍵底下方一點（0.25 鍵高）
     expect(keyUnderTip({ x: 130, y: 300 }, rects)).toBe(-1); // 鍵盤上方
     expect(keyUnderTip({ x: 130, y: 600 }, rects)).toBe(-1); // 鍵盤下方
+  });
+});
+
+describe('起始位置：右手拇指放 Do，其他手指依序往右；低音 Sol 用左手拇指', () => {
+  it('鍵上寫的手指', () => {
+    const label = (i) => { const h = homeOfKey(i); return h ? `${h.hand}${FINGER_NAMES[h.finger]}` : null; };
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8].map(label)).toEqual(['L拇指', null, null, 'R拇指', 'R食指', 'R中指', 'R無名指', 'R小指', null]);
+  });
+  it('和譜的第一個音一致：Do 用右手拇指', () => {
+    const first = songNotes(TWO_TIGERS)[0];
+    expect(homeOfKey(DO)).toEqual({ hand: first.hand, finger: first.finger });
   });
 });
 

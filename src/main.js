@@ -2,7 +2,7 @@ import './style.css';
 import { PointFilter } from './core/oneEuro.js';
 import { distance, segmentIntersection } from './core/geometry.js';
 import { lengthToFrequency, quantizeToScale, noteName, midiToFreq, usesFlats, pitchClassName } from './core/pitch.js';
-import { pianoKeyboardNotes, keyUnderTip, PIANO_DEGREES } from './core/piano.js';
+import { pianoKeyboardNotes, keyUnderTip, PIANO_DEGREES, FINGER_NAMES, FINGER_SHORT, HAND_NAMES, homeOfKey } from './core/piano.js';
 import { TWO_TIGERS } from './core/songs.js';
 import { SongPractice } from './core/songPractice.js';
 import { keySignature, staffStep, stemUp, ledgerSteps, SHARP_STEPS, FLAT_STEPS } from './core/staff.js';
@@ -1426,7 +1426,7 @@ function drawSongScore() {
         ctx2d.fillStyle = p.i < practice.i ? DONE : HAND_COLOR[p.note.hand];
         ctx2d.font = `700 ${p.i === practice.i ? 15 : 12}px system-ui, sans-serif`;
         ctx2d.textAlign = 'center';
-        ctx2d.fillText(String(p.note.finger), p.nx, yOf(12));
+        ctx2d.fillText(FINGER_SHORT[p.note.finger], p.nx, yOf(12)); // 寫手指名稱（使用者：用手指頭來寫）
         // 延長：二分音符不用另外畫
       });
       // 橫槓
@@ -1498,12 +1498,17 @@ function drawPianoKeys(now) {
     ctx2d.roundRect(r.x, r.y, r.w, r.h, 8);
     ctx2d.fillStyle = wrong ? '#fca5a5' : lit ? '#fde68a' : locked ? 'rgba(255, 255, 255, 0.3)' : guide ? HAND_COLOR[nowNote.hand] : 'rgba(255, 255, 255, 0.85)';
     ctx2d.fill();
-    if (guide) {
-      ctx2d.fillStyle = '#ffffff';
-      ctx2d.font = '800 34px system-ui, sans-serif';
+    // 要按的鍵寫「右手／拇指」；還沒開始彈時，起始位置的鍵淡淡寫上該放哪根手指（使用者：用手指頭來寫）
+    const home = piano && practice && practice.i === 0 && !practice.done ? homeOfKey(i) : null;
+    const label = guide ? nowNote : home;
+    if (label && !locked) {
+      ctx2d.fillStyle = guide ? '#ffffff' : HAND_COLOR[label.hand];
       ctx2d.textAlign = 'center';
       ctx2d.textBaseline = 'middle';
-      ctx2d.fillText(String(nowNote.finger), r.x + r.w / 2, r.y + r.h * 0.4);
+      ctx2d.font = `600 ${guide ? 14 : 12}px system-ui, sans-serif`;
+      ctx2d.fillText(HAND_NAMES[label.hand], r.x + r.w / 2, r.y + r.h * 0.22);
+      ctx2d.font = `800 ${guide ? 22 : 17}px system-ui, sans-serif`;
+      ctx2d.fillText(FINGER_NAMES[label.finger], r.x + r.w / 2, r.y + r.h * 0.45);
       ctx2d.textBaseline = 'alphabetic';
     }
     if (after === i && !guide && !locked) {
@@ -1646,7 +1651,7 @@ function enterScene(next, prev) {
     practiceRestartAt = null;
     panelTitle.textContent = '空中鋼琴';
     panelMsg.textContent = TWO_TIGERS.name;
-    panelSub.textContent = '右手拇指放在 Do 鍵上，照著變色的鍵和上面的數字（第幾指）往下按';
+    panelSub.textContent = '右手拇指放在 Do 鍵上，照著變色的鍵和上面寫的手指往下按';
   }
   // 各場景開放的動作：自由演奏全開；拉弦作答的關卡只能拉弦；按鍵測試、空中鋼琴全關；其他只能撥弦
   action.allow = next === 'keyTest' || next === 'piano' ? { build: false, edit: false, clear: false }
