@@ -35,6 +35,8 @@ import { higherLower } from './core/lessons/higherLower.js';
 import { hideSeek } from './core/lessons/hideSeek.js';
 import { detective } from './core/lessons/detective.js';
 import { rhythmEcho } from './core/lessons/rhythmEcho.js';
+import { beatTap, COUNT_IN_BEATS, PHRASE_BEATS, LEAD_MS } from './core/lessons/beatTap.js';
+import { calibrateOffset } from './core/beatTap.js';
 import { LEVELS, REGIONS, starsFor, normalizeProgress, isUnlocked, recordStars } from './core/adventure.js';
 import { menuStrings } from './core/menu.js';
 import { stretchChoice } from './core/choice.js';
@@ -415,6 +417,11 @@ function pluckString(s, ev) {
   if (s.answerKey !== undefined && lesson?.state === 'attempt' && exercise.answerType === 'pluck') answerPluck(s);
   // 節奏回聲：記下每一下劃過弦的時刻（滑鼠沒有 ev.t，用現在時間）
   if (s.answerKey === 'r' && lesson?.state === 'attempt' && exercise.answerType === 'rhythm') rhythmTaps.push(ev.t ?? now);
+  // 跟著拍子撥：校正中、預備拍與作答中的撥弦都記下來（預備拍裡太早的會在判定時被濾掉）
+  if (s.answerKey === 'b' && exercise?.answerType === 'beat') {
+    if (beatCalib) beatCalib.taps.push(ev.t ?? now);
+    else if (lesson?.state === 'prompt' || lesson?.state === 'attempt') beatTaps.push(ev.t ?? now);
+  }
   // 撥在弦端較亮、中段較圓潤；越快越亮
   const edge = Math.min(ev.position, 1 - ev.position); // 0..0.5
   const brightness = Math.min(1, (1 - edge * 1.2) * (0.55 + 0.45 * ev.velocity));
@@ -451,7 +458,7 @@ const body = vision.body;    // ready、hasMask、maskCanvas、face、ms
 window.__body = body; // 除錯：從主控台檢查剪影遮罩與臉部偵測
 window.__vision = vision;
 window.__lesson = () => ({ lesson, exercise }); // 除錯：從主控台看目前關卡與題目
-window.__beat = () => ({ beat, looper, time: synth.time }); // 除錯：節拍與循環錄音的狀態
+window.__beat = () => ({ beat, looper, time: synth.time, beatCalib, beatRun, beatOffset }); // 除錯：節拍、循環錄音、跟著拍子撥的狀態
 // 風景模式只做手部追蹤：不畫小熊頭（使用者要求），所以人像分割、臉部偵測都不需要
 const needsBody = () => settings.view === 'silhouette' || settings.view === 'puppet';
 const needsMask = () => needsBody();
@@ -1187,7 +1194,7 @@ const MODES = [
   { id: 'free', label: '自由演奏' },
   { id: 'adventure', label: '音感冒險' },
 ];
-const EXERCISES = { hideSeek, higherLower, pitchMatch, detective, rhythmEcho };
+const EXERCISES = { hideSeek, higherLower, pitchMatch, detective, rhythmEcho, beatTap };
 // 主要訊息只講「現在要做什麼」，怎麼做放在下面一行小字
 const CHOOSE_HINT = { menu: '選擇模式', adventure: '選擇關卡' };
 const CHOOSE_HOW = '捏住一條弦的一端，往外拉到圓圈就選定';
@@ -1210,6 +1217,17 @@ let shownQuestion = null;
 let unlockedNew = false;
 let flashMsg = null;   // 短暫提示（例如撥到還沒解鎖的關卡）
 let rhythmTaps = [];   // 節奏回聲：這一次作答撥弦的時刻（手指真正劃過弦的時間）
+// 跟著拍子撥：這一題的時間表（performance.now 的毫秒）、這一次的撥弦、延遲校正
+let beatRun = null;    // { phraseStart, beatMs, targets（絕對時間）, end }
+let beatTaps = [];
+let beatCalib = null;  // 節拍延遲校正中：{ clicks（絕對時間）, taps, end }
+const BEAT_OFFSET_KEY = 'air-strings.beatOffsetMs';
+let beatOffset = (() => {
+  try {
+    const v = Number(localStorage.getItem(BEAT_OFFSET_KEY));
+    return localStorage.getItem(BEAT_OFFSET_KEY) !== null && Number.isFinite(v) ? v : null;
+  } catch { return null; }
+})();
 const menuDwell = new DwellButton({ dwellMs: 800 });
 
 // ---- 冒險進度（存在瀏覽器裡；讀不到就從頭開始） ----
@@ -1311,9 +1329,13 @@ function buildMap() {
 
 function startLevel(id) {
   exercise = EXERCISES[id]({ scale: SCALES[settings.scale].steps, root: settings.root });
+  beatCalib = null;
+  beatRun = null;
   // 開場說明卡停留 5 秒，讓人看完示範動畫
   lesson = new LessonFSM(exercise, { introMs: 5000 });
-  lesson.start(performance.now());
+  // 跟著拍子撥：還沒校正過延遲就先校正，校正完才開始
+  if (exercise.answerType === 'beat' && beatOffset === null) startCalibration();
+  else lesson.start(performance.now());
   unlockedNew = false;
   placeReplayString();
 }
@@ -1429,6 +1451,89 @@ function answerLesson(s) {
   }
 }
 
+// ---- 跟著拍子撥 ----
+// 音訊時鐘與 performance.now 在同一刻各讀一次，換算兩邊的時間；聲音輸出、鏡頭、辨識的延遲交給校正量出的總延遲
+function audioToPerf(at, audioNow, perfNow) {
+  return perfNow + (at - audioNow) * 1000;
+}
+
+// 這一題：前置時間後一小節預備拍，接著兩小節（每拍都有節拍聲，小節第一拍重）
+function scheduleBeatRun(now) {
+  const q = lesson.question;
+  const audioNow = synth.time;
+  if (audioNow === null) return;
+  const beatSec = q.beatMs / 1000;
+  const countStart = audioNow + LEAD_MS / 1000;
+  for (let i = 0; i < COUNT_IN_BEATS + PHRASE_BEATS; i++) synth.click({ at: countStart + i * beatSec, accent: i % 4 === 0 });
+  const phraseStart = audioToPerf(countStart + COUNT_IN_BEATS * beatSec, audioNow, now);
+  beatRun = { phraseStart, beatMs: q.beatMs, targets: q.targets.map((t) => phraseStart + t), end: phraseStart + PHRASE_BEATS * q.beatMs + 400 };
+  beatTaps = [];
+}
+
+function checkBeat(now) {
+  const rel = beatTaps.map((t) => t - beatOffset - beatRun.phraseStart).filter((t) => t > -300);
+  beatRun = null;
+  const res = lesson.answer(rel, now);
+  const s = answerStringOf('b');
+  if (s) s.answer = res.correct ? 'right' : 'wrong';
+  popForResult(res);
+  if (res.correct && s) celebrate(s);
+}
+
+// 延遲校正：先聽 4 下，再跟著撥 8 下；取每一下與節拍聲差值的中位數
+function startCalibration() {
+  const now = performance.now();
+  const audioNow = synth.time;
+  placeAnswerStrings({ midi: 60 + settings.root });
+  if (audioNow === null) { beatCalib = { clicks: [], taps: [], end: now + 1000, waiting: true }; return; }
+  const beatSec = 60 / 90;
+  const start = audioNow + 0.4;
+  const clicks = [];
+  for (let i = 0; i < 12; i++) {
+    synth.click({ at: start + i * beatSec, accent: i % 4 === 0 });
+    clicks.push(audioToPerf(start + i * beatSec, audioNow, now));
+  }
+  beatCalib = { clicks: clicks.slice(4), taps: [], end: clicks[clicks.length - 1] + 800 };
+}
+
+function updateCalibration(now) {
+  if (now < beatCalib.end) return;
+  if (beatCalib.waiting) return startCalibration(); // 聲音還沒開啟：等一下再試
+  const off = calibrateOffset(beatCalib.clicks, beatCalib.taps);
+  if (off === null) {
+    showPop('再試一次', 'try');
+    startCalibration();
+    return;
+  }
+  beatOffset = off;
+  try { localStorage.setItem(BEAT_OFFSET_KEY, String(Math.round(off))); } catch { /* 存不了就下次再校正 */ }
+  beatCalib = null;
+  showPop('校正完成', 'good');
+  lesson.start(now);
+}
+
+// 目標拍：圓圈往弦的中心縮，縮到弦上的那一刻撥（對齊聽到的聲音：加上音訊輸出延遲）
+function drawBeatTargets(now) {
+  if (!beatRun || !lesson || (lesson.state !== 'prompt' && lesson.state !== 'attempt')) return;
+  const s = answerStringOf('b');
+  if (!s) return;
+  const cx = (s.a.x + s.b.x) / 2, cy = (s.a.y + s.b.y) / 2;
+  const heardShift = synth.outputLatency * 1000;
+  ctx2d.save();
+  for (const t of beatRun.targets) {
+    const dt = t + heardShift - now;
+    if (dt < -150 || dt > 1200) continue;
+    const r = 14 + Math.max(0, dt) * 0.18;
+    ctx2d.globalAlpha = dt < 0 ? Math.max(0, 1 + dt / 150) : Math.min(1, (1200 - dt) / 300);
+    ctx2d.strokeStyle = dt < 60 ? '#fde68a' : '#ffffff';
+    ctx2d.lineWidth = 3;
+    ctx2d.beginPath();
+    ctx2d.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx2d.stroke();
+  }
+  ctx2d.restore();
+}
+
 // 節奏回聲：撥滿題目的下數就判定；開始撥之後停下來太久也判定（撥太少）
 function checkRhythm(now) {
   const q = lesson.question;
@@ -1473,6 +1578,10 @@ function answerPluck(s) {
 function updateLesson(now) {
   if (!lesson) return;
   lesson.tick(now);
+  // 跟著拍子撥：答錯重試時狀態機直接回到作答，但這一關要重新從預備拍開始。
+  // 要在下面「偵測狀態改變」之前改：曾經放在後面，排預備拍的程式已經跑過，結果沒有時間表、卡在作答出不來。
+  // 另一道保險：作答中卻沒有時間表，也重新開始
+  if (exercise.answerType === 'beat' && lesson.state === 'attempt' && (lessonPrev === 'feedback' || (!beatRun && lessonPrev === 'attempt'))) lesson.replay(now);
   if (lesson.state !== lessonPrev) {
     // 離開回饋：清掉玩家拉出的弦
     if (lessonPrev === 'feedback') {
@@ -1486,7 +1595,8 @@ function updateLesson(now) {
         placeAnswerStrings(lesson.question);
         shownQuestion = lesson.question;
       }
-      schedulePrompt(now);
+      if (exercise.answerType === 'beat') scheduleBeatRun(now);
+      else schedulePrompt(now);
     }
     if (lesson.state === 'summary') {
       const id = scene.state;
@@ -1504,6 +1614,10 @@ function updateLesson(now) {
     lessonPrev = lesson.state;
   }
   if (exercise.answerType === 'rhythm' && lesson.state === 'attempt') checkRhythm(now);
+  if (exercise.answerType === 'beat') {
+    if (beatCalib) updateCalibration(now);
+    else if (lesson.state === 'attempt' && beatRun && now > beatRun.end) checkBeat(now);
+  }
   playQueued(now);
   renderLessonPanel(now);
 }
@@ -1515,11 +1629,13 @@ const LEVEL_TEXT = {
   pitchMatch: { goal: '聽一個音，拉出一條弦對準它', attempt: '拉出一條弦對準剛才的音', tip: REPLAY_TIP },
   detective: { goal: '旋律裡有一個音走掉了，撥出是哪一條', attempt: '哪一條走音了？撥它', tip: REPLAY_TIP },
   rhythmEcho: { goal: '聽一段節奏，照著在同一條弦上撥一次', attempt: '照剛才的節奏撥', tip: REPLAY_TIP },
+  beatTap: { goal: '跟著節拍，圓圈縮到弦上的那一刻撥', attempt: '圓圈縮到弦上就撥', tip: '先響一小節預備拍，接著兩小節要撥' },
 };
 const HOW_TEXT = {
   draft: '雙手靠近捏住，再拉開成一條弦，放開就是作答',
   pluck: '伸直手指劃過弦，就是選它',
   rhythm: '伸直手指，照剛才的節奏一下一下劃過弦',
+  beat: '跟著節拍聲，圓圈縮到弦上的那一刻，伸直手指劃過弦',
 };
 // 節奏回聲的回饋：先講撥了什麼，再講怎麼改
 function rhythmFeedback(r) {
@@ -1555,7 +1671,7 @@ function renderLessonPanel(now) {
     guideHow.textContent = HOW_TEXT[exercise.answerType];
     msg = '準備開始…';
   }
-  else if (l.state === 'prompt') msg = '仔細聽…';
+  else if (l.state === 'prompt') msg = exercise.answerType === 'beat' ? '預備…' : '仔細聽…';
   else if (l.state === 'attempt') {
     const draft = store.all().find((s) => s.state === 'drafting');
     msg = draft && exercise.liveHint ? HOT_COLD[exercise.liveHint(l.question, draft.midi)] : text.attempt;
@@ -1568,6 +1684,7 @@ function renderLessonPanel(now) {
     if (r.correct) msg = q.target !== undefined ? `答對了！${noteName(q.target)}` : '答對了！';
     else if (exercise.answerType === 'draft') msg = r.reveal ? `正確是 ${noteName(q.target)}，虛線是它的長度` : DRAFT_HINTS[r.hint](r.triesLeft);
     else if (exercise.answerType === 'rhythm') msg = rhythmFeedback(r);
+    else if (exercise.answerType === 'beat') msg = `完美 ${r.perfect}、不錯 ${r.good}、沒撥到 ${r.miss}。${r.reveal ? '換下一題' : `再來一次（還有 ${r.triesLeft} 次）`}`;
     else if (!r.reveal) msg = `不對喔，再聽一次想想看（還有 ${r.triesLeft} 次）`;
     else if (id === 'higherLower') msg = `比較高的是「${q.answer === 'a' ? '第一個' : '第二個'}」。看，短的弦音比較高`;
     else msg = `走音的是第 ${q.wrongIndex + 1} 條`;
@@ -1576,6 +1693,11 @@ function renderLessonPanel(now) {
     panelTitle.textContent = `${info.name}　${starText(stars)}`;
     msg = `答對 ${l.score.correct} / ${l.score.total} 題${unlockedNew ? '，下一關開放了！' : ''}`;
     sub = '撥右邊的弦再玩一次，或把食指停在「地圖」上回去選關';
+  }
+  // 跟著拍子撥：校正中
+  if (beatCalib) {
+    msg = '跟著節拍撥弦';
+    sub = '先聽 4 下，再跟著撥 8 下，量出你的延遲（只要做一次）';
   }
   panelMsg.textContent = msg;
   panelSub.textContent = sub;
@@ -1823,6 +1945,7 @@ function frame() {
   drawHands();
   drawClearProgress();
   drawBeat();
+  drawBeatTargets(now);
   drawHud(now);
   drawCalibration(now);
 }
@@ -2002,6 +2125,11 @@ const COMMANDS = [
   } },
   { key: 'L', label: () => '錄一段循環（2 小節）', available: () => !!beat && looper.state === 'idle', run: () => looper.arm(beatSlotAt(synth.time)) },
   { key: 'X', label: () => '清除循環', available: () => looper.layers.length > 0 || looper.state !== 'idle', run: () => looper.clear() },
+  { key: 'O', label: () => '重新校正節拍延遲（換耳機或喇叭後）', available: () => scene.state === 'beatTap', run: () => {
+    beatOffset = null;
+    try { localStorage.removeItem(BEAT_OFFSET_KEY); } catch { /* 忽略 */ }
+    startLevel('beatTap');
+  } },
   { key: 'S', label: () => '存下剛才的紀錄（約 30 秒）', run: saveDiagSnapshot },
   { key: 'D', label: () => `除錯資訊：${hud.hidden ? '關' : '開'}`, run: () => {
     hud.hidden = !hud.hidden;

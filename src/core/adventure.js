@@ -8,6 +8,7 @@ export const LEVELS = [
   { id: 'detective', region: 3, name: '走音大偵探' },
   // 節奏：練的是另一種能力，不必先破完音高關卡；一開始就開放（open）
   { id: 'rhythmEcho', region: 4, name: '節奏回聲', open: true },
+  { id: 'beatTap', region: 4, name: '跟著拍子撥', open: true },
 ];
 
 // 全對 3 顆、七成以上 2 顆、四成以上 1 顆
