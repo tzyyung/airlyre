@@ -55,3 +55,17 @@ export class PoseSmoother {
     };
   }
 }
+
+// 哪些偵測到的臉要蓋小熊（多張臉時）：
+// - 最大的那張一定蓋（通常是使用者；手經過自己臉前面時，那張是真的臉，不能因為和手重疊就拿掉，否則臉會露出來）
+// - 其他的臉，中心落在某隻手的範圍裡（往外擴 15%）⇒ 當作手背被誤認成臉，不蓋（使用者截圖：手背上多了一隻小熊）
+// fits：[{ cx, cy, r }]；handBoxes：[{ x0, y0, x1, y1 }]。回傳要畫的索引
+export function puppetFacesToDraw(fits, handBoxes, pad = 0.15) {
+  if (!fits.length) return [];
+  const biggest = fits.reduce((b, f, i) => (f.r > fits[b].r ? i : b), 0);
+  const inHand = (f) => handBoxes.some((b) => {
+    const px = (b.x1 - b.x0) * pad, py = (b.y1 - b.y0) * pad;
+    return f.cx >= b.x0 - px && f.cx <= b.x1 + px && f.cy >= b.y0 - py && f.cy <= b.y1 + py;
+  });
+  return fits.map((f, i) => i).filter((i) => i === biggest || !inHand(fits[i]));
+}

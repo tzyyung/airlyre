@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { VIEWS, drawsCameraImage, maskToRGBA, PoseSmoother } from './view.js';
+import { VIEWS, drawsCameraImage, maskToRGBA, PoseSmoother, puppetFacesToDraw } from './view.js';
 import { normalizeSettings, DEFAULT_SETTINGS } from './settings.js';
 
 describe('畫面模式與隱私', () => {
@@ -69,5 +69,23 @@ describe('PoseSmoother：玩偶頭不抖動', () => {
     sm.update(pose(100), 0);
     sm.reset();
     expect(sm.update(pose(900), 1).cx).toBe(900);
+  });
+});
+
+describe('多張臉時哪些要蓋小熊', () => {
+  const me = { cx: 500, cy: 300, r: 180 };
+  const handBox = { x0: 900, y0: 200, x1: 1200, y1: 600 };
+
+  it('手背被誤認成臉（中心在手的範圍裡）：不蓋（使用者截圖：手背上多了一隻小熊）', () => {
+    const handAsFace = { cx: 1050, cy: 400, r: 120 };
+    expect(puppetFacesToDraw([me, handAsFace], [handBox])).toEqual([0]);
+  });
+
+  it('手經過自己臉前面：最大的那張臉照樣蓋（不能讓臉露出來）', () => {
+    expect(puppetFacesToDraw([me], [{ x0: 400, y0: 200, x1: 700, y1: 500 }])).toEqual([0]);
+  });
+
+  it('第二個人入鏡（不在手的範圍裡）：兩張都蓋', () => {
+    expect(puppetFacesToDraw([me, { cx: 1300, cy: 300, r: 140 }], [handBox])).toEqual([0, 1]);
   });
 });

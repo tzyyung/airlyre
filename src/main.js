@@ -19,7 +19,7 @@ import { ActionFSM } from './core/fsm/actionFsm.js';
 import { StringStore, finishedStrings } from './core/fsm/stringFsm.js';
 import { StringSynth } from './audio/synth.js';
 import { VisionClient } from './tracking/visionClient.js';
-import { VIEWS, drawsCameraImage, PoseSmoother } from './core/view.js';
+import { VIEWS, drawsCameraImage, PoseSmoother, puppetFacesToDraw } from './core/view.js';
 import { drawScenery } from './core/scenery.js';
 import { gauge, lineWidthFor, brightnessFactor, sustainFactor } from './core/stringGauge.js';
 import { quantize, clicksBetween, slotSec, LoopRecorder, SLOTS_PER_BEAT, SLOTS_PER_BAR } from './core/beat.js';
@@ -776,6 +776,14 @@ function drawPuppetHead() {
     return fit;
   });
   const prev = new Map([...puppetSmoothers].map(([k, v]) => [k, v.center]));
+  // 手背可能被誤認成臉：其他的臉落在手的範圍裡就不蓋（最大的那張一定蓋，見 puppetFacesToDraw）
+  const handBoxes = [...hands.values()].filter((h) => h.visible && h.lm).map((h) => {
+    const xs = h.lm.map((p) => p.x), ys = h.lm.map((p) => p.y);
+    return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  });
+  const keep = puppetFacesToDraw(fits, handBoxes);
+  fits.splice(0, fits.length, ...keep.map((i) => fits[i]));
+  faces.splice(0, faces.length, ...keep.map((i) => faces[i]));
   const keys = assignHands(prev, fits.map((f) => ({ x: f.cx, y: f.cy })), 0.3 * W, () => `f${nextFaceId++}`);
   const now = performance.now() / 1000;
   keys.forEach((k, i) => {
