@@ -46,9 +46,21 @@ export class StringSynth {
   }
 
   // sustain：餘音長度倍率（1 = 音色預設；粗弦較長、細弦較短）
-  pluck({ freq, velocity, brightness, pan, timbre = 'harp', sustain = 1 }) {
+  // at：在這個音訊時間（秒，AudioContext.currentTime）發聲；沒給就馬上
+  pluck({ freq, velocity, brightness, pan, timbre = 'harp', sustain = 1, at }) {
     if (!this.node) return;
-    this.node.port.postMessage({ type: 'pluck', freq, velocity, brightness, pan, timbre, sustain });
+    this.node.port.postMessage({ type: 'pluck', freq, velocity, brightness, pan, timbre, sustain, at });
+  }
+
+  // 節拍聲（at：音訊時間；accent：每小節第一拍）
+  click({ at, accent = false }) {
+    if (!this.node) return;
+    this.node.port.postMessage({ type: 'click', at, accent });
+  }
+
+  // 目前的音訊時間（秒）；還沒初始化時是 null
+  get time() {
+    return this.ctx ? this.ctx.currentTime : null;
   }
 
   // 除錯用：音訊輸出端的延遲估計（秒）

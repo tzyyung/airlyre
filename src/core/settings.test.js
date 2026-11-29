@@ -40,7 +40,7 @@ describe('主音頻率', () => {
 
 describe('normalizeSettings：讀回的設定不合法時用預設值', () => {
   it('合法設定原樣保留', () => {
-    const s = { scale: 'minor', root: 2, timbre: 'guitar', view: 'puppet', puppetSize: 'l' };
+    const s = { scale: 'minor', root: 2, timbre: 'guitar', view: 'puppet', puppetSize: 'l', tempo: '100' };
     expect(normalizeSettings(s)).toEqual(s);
   });
 

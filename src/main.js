@@ -2,7 +2,7 @@ import './style.css';
 import { PointFilter } from './core/oneEuro.js';
 import { distance } from './core/geometry.js';
 import { lengthToFrequency, quantizeToScale, noteName } from './core/pitch.js';
-import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency, PUPPET_SIZES } from './core/settings.js';
+import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency, PUPPET_SIZES, TEMPOS } from './core/settings.js';
 import { pinchPoint, showsGrabHint } from './core/pinch.js';
 import { handReading } from './core/handSignals.js';
 import { Plucker } from './core/plucker.js';
@@ -22,6 +22,7 @@ import { VisionClient } from './tracking/visionClient.js';
 import { VIEWS, drawsCameraImage, PoseSmoother } from './core/view.js';
 import { drawScenery } from './core/scenery.js';
 import { gauge, lineWidthFor, brightnessFactor, sustainFactor } from './core/stringGauge.js';
+import { quantize, clicksBetween, slotSec, LoopRecorder, SLOTS_PER_BEAT, SLOTS_PER_BAR } from './core/beat.js';
 import { fitPuppet, FACE_POINTS } from './core/puppetFit.js';
 import { FaceLandmarker } from '@mediapipe/tasks-vision';
 import { Calibration, PINCH_TEST_STEPS } from './dev/calibration.js';
@@ -93,6 +94,8 @@ const timbreSel = document.getElementById('timbre');
 const viewSel = document.getElementById('view');
 const puppetSizeSel = document.getElementById('puppet-size');
 const puppetSizeLabel = document.getElementById('puppet-size-label');
+const tempoSel = document.getElementById('tempo');
+const tempoLabel = document.getElementById('tempo-label');
 const menuBtn = document.getElementById('menu-btn');
 const keysBtn = document.getElementById('keys-btn');
 const panel = document.getElementById('panel');
@@ -155,6 +158,7 @@ function updateUi() {
   menuBtn.hidden = !playing() || scn === 'menu' || scn === 'title';
   // 功能選單按鈕（用滑鼠點；手用的「選單」按鈕維持回到選擇模式）
   keysBtn.hidden = !playing() || scn === 'title';
+  tempoLabel.hidden = scn !== 'free'; // 節拍只在自由演奏
   panel.hidden = !playing() || scn === 'free' || scn === 'title';
 }
 
@@ -175,18 +179,21 @@ fillSelect(rootSel, ROOTS.map((name, i) => [String(i), name]));
 fillSelect(timbreSel, Object.entries(TIMBRES).map(([id, t]) => [id, t.name]));
 fillSelect(viewSel, Object.entries(VIEWS).map(([id, v]) => [id, v.name]));
 fillSelect(puppetSizeSel, Object.entries(PUPPET_SIZES).map(([id, p]) => [id, p.name]));
+fillSelect(tempoSel, Object.entries(TEMPOS).map(([id, t]) => [id, t.name]));
 scaleSel.value = settings.scale;
 rootSel.value = String(settings.root);
 timbreSel.value = settings.timbre;
 viewSel.value = settings.view;
 puppetSizeSel.value = settings.puppetSize;
+tempoSel.value = settings.tempo;
 // 小熊大小只在玩偶模式顯示
 const syncPuppetSize = () => { puppetSizeLabel.hidden = settings.view !== 'puppet'; };
 syncPuppetSize();
 
 controls.addEventListener('change', () => {
-  settings = normalizeSettings({ scale: scaleSel.value, root: Number(rootSel.value), timbre: timbreSel.value, view: viewSel.value, puppetSize: puppetSizeSel.value });
+  settings = normalizeSettings({ scale: scaleSel.value, root: Number(rootSel.value), timbre: timbreSel.value, view: viewSel.value, puppetSize: puppetSizeSel.value, tempo: tempoSel.value });
   syncPuppetSize();
+  stopBeat(); // 換節拍：從頭開始（循環也清掉，速度不同無法沿用）
   if (needsBody()) vision.initBody().catch((err) => console.error('body tracker init failed', err));
   puppetSmoother.reset(); // 切換畫面模式時，玩偶頭不要從舊位置滑過來
   try {
@@ -413,7 +420,13 @@ function pluckString(s, ev) {
   const brightness = Math.min(1, (1 - edge * 1.2) * (0.55 + 0.45 * ev.velocity));
   // 粗弦稍暗、餘音稍長；細弦稍亮、稍短（core/stringGauge.js）
   const g = gaugeOf(s);
-  if (!s.replay) synth.pluck({ freq: s.freq, velocity: ev.velocity, brightness: brightness * brightnessFactor(g), sustain: sustainFactor(g), pan: panFor(s), timbre: settings.timbre });
+  const note = { freq: s.freq, velocity: ev.velocity, brightness: brightness * brightnessFactor(g), sustain: sustainFactor(g), pan: panFor(s), timbre: settings.timbre };
+  if (beat && !s.replay) {
+    // 節拍開著：聲音對齊到半拍（只往後），錄音中就記進循環
+    const q = quantize(synth.time, beat);
+    synth.pluck({ ...note, at: q.at });
+    looper.record(q.slot, note);
+  } else if (!s.replay) synth.pluck(note);
   s.pluckT = now;
   s.flashT = now;
   s.pluckPos = ev.position;
@@ -438,6 +451,7 @@ const body = vision.body;    // ready、hasMask、maskCanvas、face、ms
 window.__body = body; // 除錯：從主控台檢查剪影遮罩與臉部偵測
 window.__vision = vision;
 window.__lesson = () => ({ lesson, exercise }); // 除錯：從主控台看目前關卡與題目
+window.__beat = () => ({ beat, looper, time: synth.time }); // 除錯：節拍與循環錄音的狀態
 // 風景模式只做手部追蹤：不畫小熊頭（使用者要求），所以人像分割、臉部偵測都不需要
 const needsBody = () => settings.view === 'silhouette' || settings.view === 'puppet';
 const needsMask = () => needsBody();
@@ -1793,6 +1807,7 @@ function frame() {
     scene.send(`select:${choice}`);
   }
   updateLesson(now);
+  updateBeat();
   renderFlash(now);
   updateMenuButton(now);
   updateStartButton(now);
@@ -1807,6 +1822,7 @@ function frame() {
   drawStartZones();
   drawHands();
   drawClearProgress();
+  drawBeat();
   drawHud(now);
   drawCalibration(now);
 }
@@ -1906,6 +1922,63 @@ startBtn.addEventListener('click', () => {
 autoStart();
 menuBtn.addEventListener('click', () => scene.send('back'));
 clearBtn.addEventListener('click', clearFromUi);
+// ---- 節拍量化與循環錄音（自由演奏）：見 core/beat.js ----
+// 時間一律用音訊時鐘；每幀把未來 BEAT_LOOKAHEAD 秒內的節拍聲與循環重播交給音訊執行緒，由它照取樣點準時發聲
+const BEAT_LOOKAHEAD = 0.12;
+let beat = null; // { bpm, start（第 0 格的音訊時間）, next（下一個還沒排的格子）}
+const looper = new LoopRecorder();
+
+function stopBeat() {
+  beat = null;
+  looper.clear();
+}
+
+const beatSlotAt = (time) => Math.floor((time - beat.start) / slotSec(beat.bpm));
+
+function updateBeat() {
+  const bpm = TEMPOS[settings.tempo].bpm;
+  const now = synth.time;
+  if (!bpm || scene.state !== 'free' || now === null) {
+    if (beat) stopBeat();
+    return;
+  }
+  beat ??= { bpm, start: now + 0.15, next: 0 };
+  looper.tick(beatSlotAt(now));
+  const to = beatSlotAt(now + BEAT_LOOKAHEAD) + 1;
+  const g = slotSec(beat.bpm);
+  for (const c of clicksBetween(beat.next, to)) synth.click({ at: beat.start + c.slot * g, accent: c.accent });
+  for (const ev of looper.due(Math.max(0, beat.next), to)) synth.pluck({ ...ev.note, at: beat.start + ev.slot * g });
+  beat.next = Math.max(beat.next, to);
+}
+
+// 畫面上方中央：4 個節拍點，以及錄音狀態
+function drawBeat() {
+  if (!beat || synth.time === null) return;
+  // 畫面跟聽到的聲音對齊：扣掉音訊輸出的延遲
+  const heard = synth.time - synth.outputLatency;
+  if (heard < beat.start) return;
+  const slot = beatSlotAt(heard);
+  const beatInBar = Math.floor((slot % SLOTS_PER_BAR) / SLOTS_PER_BEAT);
+  ctx2d.save();
+  for (let i = 0; i < 4; i++) {
+    ctx2d.beginPath();
+    ctx2d.arc(W / 2 + (i - 1.5) * 26, 28, i === beatInBar ? 7 : 5, 0, Math.PI * 2);
+    ctx2d.fillStyle = i === beatInBar ? (i === 0 ? '#fda4af' : '#ffffff') : 'rgba(255,255,255,0.3)';
+    ctx2d.fill();
+  }
+  let text = '';
+  if (looper.state === 'armed') text = '下一小節開始錄音';
+  else if (looper.state === 'recording') text = `錄音中　第 ${looper.bar(slot)} / 2 小節`;
+  else if (looper.layers.length) text = `循環 ${looper.layers.length} 層`;
+  if (text) {
+    ctx2d.font = '600 15px system-ui, sans-serif';
+    ctx2d.textAlign = 'center';
+    ctx2d.fillStyle = looper.state === 'idle' ? 'rgba(255,255,255,0.8)' : '#fca5a5';
+    ctx2d.fillText(text, W / 2, 58);
+  }
+  ctx2d.restore();
+}
+
 // ---- 按鍵：一張指令表，按鍵、M 功能選單、H 按鍵說明共用 ----
 const PUPPET_DEBUG_NAMES = { false: '關', 1: '半透明', 2: '只看量測線' };
 const COMMANDS = [
@@ -1927,6 +2000,8 @@ const COMMANDS = [
   { key: 'P', label: () => `玩偶量測線：${PUPPET_DEBUG_NAMES[puppetDebug]}`, run: () => {
     puppetDebug = puppetDebug === false ? 1 : puppetDebug === 1 ? 2 : false;
   } },
+  { key: 'L', label: () => '錄一段循環（2 小節）', available: () => !!beat && looper.state === 'idle', run: () => looper.arm(beatSlotAt(synth.time)) },
+  { key: 'X', label: () => '清除循環', available: () => looper.layers.length > 0 || looper.state !== 'idle', run: () => looper.clear() },
   { key: 'S', label: () => '存下剛才的紀錄（約 30 秒）', run: saveDiagSnapshot },
   { key: 'D', label: () => `除錯資訊：${hud.hidden ? '關' : '開'}`, run: () => {
     hud.hidden = !hud.hidden;

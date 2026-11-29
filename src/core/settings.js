@@ -27,8 +27,16 @@ export const PUPPET_SIZES = {
   xl: { name: '特大', scale: 1.4 },
 };
 
+// 節拍（自由演奏）：每分鐘拍數；關的時候撥弦馬上發聲，開的時候對齊半拍，並可以錄循環
+export const TEMPOS = {
+  off: { name: '關', bpm: null },
+  80: { name: '80', bpm: 80 },
+  100: { name: '100', bpm: 100 },
+  120: { name: '120', bpm: 120 },
+};
+
 // 畫面預設玩偶：保留背景、臉換成玩偶頭（使用者要求不上鏡）
-export const DEFAULT_SETTINGS = { scale: 'pentatonic', root: 0, timbre: 'harp', view: 'puppet', puppetSize: 'm' };
+export const DEFAULT_SETTINGS = { scale: 'pentatonic', root: 0, timbre: 'harp', view: 'puppet', puppetSize: 'm', tempo: 'off' };
 
 export function normalizeSettings(raw) {
   const s = raw && typeof raw === 'object' ? raw : {};
@@ -38,6 +46,7 @@ export function normalizeSettings(raw) {
     timbre: Object.hasOwn(TIMBRES, s.timbre) ? s.timbre : DEFAULT_SETTINGS.timbre,
     view: Object.hasOwn(VIEWS, s.view) ? s.view : DEFAULT_SETTINGS.view,
     puppetSize: Object.hasOwn(PUPPET_SIZES, s.puppetSize) ? s.puppetSize : DEFAULT_SETTINGS.puppetSize,
+    tempo: Object.hasOwn(TEMPOS, s.tempo) ? s.tempo : DEFAULT_SETTINGS.tempo,
   };
 }
 

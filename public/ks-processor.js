@@ -106,13 +106,37 @@ class LaserVoice {
   }
 }
 
+// 節拍聲：短促的正弦提示音（重拍高一點、大聲一點）
+class ClickVoice {
+  constructor(sr, { accent = false }) {
+    this.sr = sr;
+    this.freq = accent ? 1760 : 1320;
+    this.amp = accent ? 0.22 : 0.13;
+    this.t = 0;
+    this.life = Math.ceil(sr * 0.08);
+    this.gl = this.gr = Math.SQRT1_2;
+  }
+
+  next() {
+    const s = Math.sin(2 * Math.PI * this.freq * this.t) * Math.exp(-this.t / 0.012) * this.amp;
+    this.t += 1 / this.sr;
+    this.life--;
+    return s;
+  }
+}
+
 class StringProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.voices = [];
     this.port.onmessage = (e) => {
-      if (e.data.type !== 'pluck') return;
-      const v = e.data.timbre === 'laser' ? new LaserVoice(sampleRate, e.data) : new KsVoice(sampleRate, e.data);
+      const d = e.data;
+      let v;
+      if (d.type === 'click') v = new ClickVoice(sampleRate, d);
+      else if (d.type === 'pluck') v = d.timbre === 'laser' ? new LaserVoice(sampleRate, d) : new KsVoice(sampleRate, d);
+      else return;
+      // at：指定的音訊時間（秒）。照取樣點準時開始：先等 wait 個取樣（主執行緒提前約 0.1 秒送來，見 web.dev〈A tale of two clocks〉）
+      v.wait = d.at === undefined ? 0 : Math.max(0, Math.round(d.at * sampleRate) - currentFrame);
       this.voices.push(v);
       if (this.voices.length > MAX_VOICES) this.voices.shift();
     };
@@ -126,6 +150,7 @@ class StringProcessor extends AudioWorkletProcessor {
       let l = 0, r = 0;
       for (let v = 0; v < this.voices.length; v++) {
         const voice = this.voices[v];
+        if (voice.wait > 0) { voice.wait--; continue; } // 還沒到開始的時間
         const s = voice.next();
         l += s * voice.gl;
         r += s * voice.gr;
