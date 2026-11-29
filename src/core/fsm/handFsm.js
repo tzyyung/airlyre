@@ -20,6 +20,10 @@
 //   任何狀態 ──手有一部分在鏡頭外（atEdge）──▶ paused（凍結原狀態、不送事件、沒有時間上限）
 //            ──手完整回到畫面內──▶ 原狀態，並用這一幀的輸入繼續
 //   （手一半在鏡頭外時，關鍵點位置不可信，會被誤判成放開或握拳：使用者回報）
+//   捏住中 ──食指彎進掌心（indexCurled）或握拳──▶ 維持 pinched（keyGrip：不累積放開證據、不進握拳）
+//   （拖久了食指會彎下去、改用拇指壓著食指側邊夾：食指尖離開拇指尖，比例升到 0.4、四指都彎，
+//    舊規則判成握拳把弦放掉。實測 recordings/drag-drop.json：這種情況食指 3D 伸直比例 0.74–0.88，
+//    真放開時食指一定伸直張開 1.22–1.35，分得開。使用者回報：拖到一半會掉）
 export class HandFSM {
   // loosenAt：捏住時比例超過這個值，代表手指開始張開（放開途中），位置要凍結
   constructor({ enter = 0.18, exit = 0.4, holdMs = 60, releaseMs = 50, fistMs = 120, fistExitMs = 100, graceMs = 250, edgeGraceMs = 3000, loosenAt = 0.26, releaseSlowMs = 600,
@@ -36,6 +40,7 @@ export class HandFSM {
     this.pausedFrom = null;  // paused 之前的狀態
     this.lostSince = 0;
     this.ratio = Infinity;
+    this.keyGrip = false;
   }
 
   // 目前（或 lost 前）的有效狀態
@@ -53,8 +58,9 @@ export class HandFSM {
 
   // 緊緊捏住：捏合點可以拿來拖曳。手指張開時拇指尖、食指尖往不同方向分開，
   // 中點會偏移，放開那一下弦就被拖歪（使用者回報誤判），所以鬆開中不算
+  // keyGrip（食指彎著夾）時比例很大但手是握緊的，照樣可以拖
   get firm() {
-    return this.effective === 'pinched' && this.ratio <= this.loosenAt;
+    return this.effective === 'pinched' && (this.ratio <= this.loosenAt || this.keyGrip);
   }
 
   get fist() {
@@ -80,7 +86,7 @@ export class HandFSM {
   // nearEdge：手的任何一個點接近畫面邊緣（不只指尖）。消失前若是這樣，也算從邊緣出去，給 edgeGraceMs。
   // 實測：拉弦時手往外移，最先出界的常是小指那一側；指尖還沒碰到邊緣、還沒暫停，整隻手就偵測不到了，
   // 0.25 秒後被當成離開，拉弦被取消、弦不見（使用者回報：左手移出去弦不見，右手的指尖先碰到邊緣所以沒事）
-  update({ visible, ratio, fist, t, atEdge = false, nearEdge = false, others = 0 }) {
+  update({ visible, ratio, fist, t, atEdge = false, nearEdge = false, others = 0, indexCurled = false }) {
     const ev = [];
     if (this.state === 'gone') return ev;
 
@@ -123,6 +129,17 @@ export class HandFSM {
     const prevT = this.ratioT ?? t;
     this.ratio = ratio;
     this.ratioT = t;
+
+    // 拿著弦時食指彎進掌心：還算拿著（見檔頭 keyGrip）。握拳與放開都不看，等食指伸直再照常判斷
+    const holding = this.state === 'pinched' || this.state === 'releasePending';
+    // 握拳訊號也算：實測食指伸直比例 0.96–1.04、比例又回到 0.1（改回指尖捏）時握拳訊號仍亮著；
+    // 拿著弦時出現的「握拳」都是這種夾法，所以拿著弦時不會因為握拳取消（要清空得先放開弦）
+    this.keyGrip = holding && (indexCurled || fist);
+    if (this.keyGrip) {
+      this.state = 'pinched';
+      this.evidence = 0;
+      return ev;
+    }
 
     // 握拳優先
     if (fist) {

@@ -5,6 +5,7 @@ import { ActionFSM } from './actionFsm.js';
 import { AppFSM } from './appFsm.js';
 // 真手實測的放開（含真實時間戳記）
 import REAL_RELEASES from './fixtures/real-releases-2026-11-29.json';
+import KEY_GRIP from './fixtures/drag-key-grip-2026-11-29.json';
 
 const HAND_OPTS = { enter: 0.18, exit: 0.4, holdMs: 60, releaseMs: 50, fistMs: 120, graceMs: 250 };
 const open = (t) => ({ visible: true, ratio: 1, fist: false, t });
@@ -50,12 +51,14 @@ describe('HandFSM：每隻手的姿勢', () => {
     expect(h.state).toBe('gone');
   });
 
-  it('握拳要持續 120ms；從捏住進入時先送 pinchCancel', () => {
+  it('握拳要持續 120ms；拿著弦時握拳不算（食指彎著夾），要先放開', () => {
     const h = new HandFSM(HAND_OPTS);
     feed(h, [pinch(0), pinch(60)]);
-    expect(feed(h, [fist(100), fist(150)])).toEqual([]);
-    expect(h.pinching).toBe(true); // 握拳確認前仍算捏住
-    expect(feed(h, [fist(220)])).toEqual(['pinchCancel', 'fistStart']);
+    expect(feed(h, [fist(100), fist(150), fist(400)])).toEqual([]);
+    expect(h.pinching).toBe(true);
+    feed(h, [open(450), open(520)]);
+    expect(h.pinching).toBe(false);
+    expect(feed(h, [fist(600), fist(730)])).toEqual(['fistStart']);
     // 放開拳頭也要持續 100ms
     expect(feed(h, [open(300)])).toEqual([]);
     expect(h.state).toBe('fistExitPending');
@@ -678,5 +681,60 @@ describe('HandFSM：從畫面邊緣出去的手等比較久（實測：手掌大
     const h = start();
     const evs = [30, 300].flatMap((t) => h.update({ visible: false, t }));
     expect(evs).toContain('gone');
+  });
+});
+
+describe('拉著弦時食指彎下去（改用拇指壓食指側邊夾）：還算拿著（使用者回報：拖到一半會掉）', () => {
+  // 跟 main.js 的設定一致
+  const OPTS = { enter: 0.18, exit: 0.4, holdMs: 60, releaseMs: 200, fistMs: 300, fistExitMs: 100, graceMs: 250 };
+  const CURL_AT = 0.95;
+  const run = (frames) => {
+    const h = new HandFSM(OPTS);
+    // 先捏住（片段從 pinched 那一幀開始）
+    h.update({ visible: true, ratio: 0.1, fist: false, t: -100 });
+    h.update({ visible: true, ratio: 0.1, fist: false, t: -30 });
+    expect(h.pinching).toBe(true);
+    return frames.map(([t, ratio, fist, idx]) => ({
+      idx, ev: h.update({ visible: true, ratio, fist: !!fist, indexCurled: idx < CURL_AT, t }), pinching: h.pinching, firm: h.firm,
+    }));
+  };
+
+  for (const seg of KEY_GRIP.segments.filter((s) => s.kind === 'keyGrip')) {
+    it(`實測 ${seg.from}ms：食指彎著的整段都還拿著、位置照樣跟手，不會判成握拳`, () => {
+      const out = run(seg.frames);
+      const evs = out.flatMap((o) => o.ev);
+      expect(evs).not.toContain('pinchCancel');
+      expect(evs).not.toContain('fistStart');
+      for (const o of out.filter((o) => o.idx < CURL_AT)) {
+        expect(o.pinching).toBe(true);
+        expect(o.firm).toBe(true);
+      }
+    });
+  }
+
+  for (const seg of KEY_GRIP.segments.filter((s) => s.kind === 'release')) {
+    it(`實測 ${seg.from}ms：一般張開照樣放開`, () => {
+      expect(run(seg.frames).flatMap((o) => o.ev)).toContain('pinchEnd');
+    });
+  }
+
+  it('食指彎著、比例很大也不放開；食指伸直張開才放開', () => {
+    const h = new HandFSM(OPTS);
+    h.update({ visible: true, ratio: 0.1, fist: false, t: 0 });
+    h.update({ visible: true, ratio: 0.1, fist: false, t: 70 });
+    const curled = [];
+    for (let t = 100; t <= 2000; t += 33) curled.push(...h.update({ visible: true, ratio: 0.5, fist: true, indexCurled: true, t }));
+    expect(curled).toEqual([]);
+    expect(h.pinching).toBe(true);
+    const opened = [];
+    for (let t = 2033; t <= 2400; t += 33) opened.push(...h.update({ visible: true, ratio: 0.8, fist: false, indexCurled: false, t }));
+    expect(opened).toEqual(['pinchEnd']);
+  });
+
+  it('沒有拿著弦時，食指彎著照樣可以握拳（雙手握拳清空不受影響）', () => {
+    const h = new HandFSM(OPTS);
+    const evs = [];
+    for (let t = 0; t <= 400; t += 33) evs.push(...h.update({ visible: true, ratio: 0.4, fist: true, indexCurled: true, t }));
+    expect(evs).toEqual(['fistStart']);
   });
 });

@@ -70,8 +70,6 @@ const CONFIG = {
   grabRadius: { end: 0.035, body: 0.025 },
   deleteMargin: 0.03,
   // 參考 PlayTheNote Air Harp：四指都能撥、沒有最低速度、力度下限 0.3
-  // 只用食指撥弦（使用者選的）：中指、無名指、小指快速劃弦時常跟著伸出來一起劃過，多出聲音
-  pluckFingers: new Set(['index']),
   pluck: {
     cooldownMs: 80, maxGapMs: 200, maxJump: 0.4, fullSpeed: 1.0,
     minSpeed: 0.05, minVelocity: 0.35, rearmDistance: 0.012, endMargin: 0.04,
@@ -604,22 +602,32 @@ function handleHands(detected, now) {
     // 有點出界：握拳無法判定，沿用上一幀（只凍結這個訊號；當成「沒握拳」會誤結束清空）
     // 食指用 3D 看是伸直的，就不是握拳（食指對著鏡頭時，2D 的握拳判斷會誤判）
     const wlmNow = worldOf.get(key);
-    const indexStraight = wlmNow ? fingerRatio3D(wlmNow, FINGERS[0]) > FINGER_3D.extendAt : false;
+    const idx3d = wlmNow ? fingerRatio3D(wlmNow, FINGERS[0]) : null;
+    const indexStraight = idx3d !== null && idx3d > FINGER_3D.extendAt;
+    // 食指彎進掌心：拿著弦時代表改用拇指壓食指側邊夾（見 HandFSM 的 keyGrip）。拿不到 3D 時不判斷
+    const indexCurled = idx3d !== null && idx3d < FINGER_3D.curlAt;
     const fist = cut ? (h.lastFist ?? false) : isFist(lm) && !indexStraight;
     h.lastFist = fist;
     const others = cut ? 0 : otherFingersSpeed(h, lm, now);
     if (cut) h.othersPrev = null;
-    events.set(key, h.fsm.update({ visible: true, atEdge, nearEdge, ratio, fist, t: now, others }));
+    events.set(key, h.fsm.update({ visible: true, atEdge, nearEdge, ratio, fist, t: now, others, indexCurled }));
     const evs = events.get(key);
     if (evs.includes('pinchEnd') && h.fsm.lastRelease) record({ t: Math.round(now), key, release: h.fsm.lastRelease });
     // 捏合點：放開途中（手指開始張開）、或手有一部分在鏡頭外（暫停）時，凍結在原地
     const freeze = h.pp && (h.fsm.state === 'paused' || (h.fsm.pinching && !h.fsm.firm));
-    if (!freeze) h.pp = h.pinchFilter.filter(pinchPoint(lm), t);
+    // 食指彎著夾（keyGrip）時食指尖縮進掌心，兩指尖中點會往下跳約 40px（實測 recordings/drag-drop.json）；
+    // 拇指尖照樣平順移動，改跟拇指尖走，加上換手勢前兩者的差距，弦才不會跳
+    if (!freeze) {
+      const tipMid = pinchPoint(lm);
+      if (!h.fsm.keyGrip) h.gripOffset = { x: tipMid.x - lm[4].x, y: tipMid.y - lm[4].y };
+      const off = h.gripOffset ?? { x: 0, y: 0 };
+      h.pp = h.pinchFilter.filter(h.fsm.keyGrip ? { x: lm[4].x + off.x, y: lm[4].y + off.y } : tipMid, t);
+    }
     const m = fistMetrics(lm);
     record({
       t: Math.round(now), key, state: h.fsm.state, fist,
       ratio: +ratio.toFixed(3), out: [...out], role: action.role(key), mode: action.mode,
-      idx3d: wlmNow ? +fingerRatio3D(wlmNow, FINGERS[0]).toFixed(2) : null, // 食指 3D 伸直比例（除錯）
+      idx3d: idx3d !== null ? +idx3d.toFixed(2) : null, // 食指 3D 伸直比例（除錯）
       curl: m.curl.map((v) => +v.toFixed(2)), indexPalm: +m.indexPalm.toFixed(2), thumbCurl: +m.thumbCurl.toFixed(2),
       // 原始關鍵點（像素），之後遇到其他手勢問題可以直接分析
       lm: lm.map((p) => [Math.round(p.x), Math.round(p.y)]),
@@ -677,6 +685,7 @@ function handleHands(detected, now) {
       if (wlm) h.fingers[f.name].update(fingerRatio3D(wlm, f), now);
       else h.fingers[f.name].state = h.fingers2d[f.name].update(fingerRatio(lm, f), now);
       // 能撥：手指伸直，或食指正在勾（指尖相對手腕動得快，見 relativeTipSpeed）。
+      // 使用者確認（2026-11-29）：伸直的四指都能撥，只有快速勾弦限食指。
       // 勾弦只開放給食指：其他三指也開放時，快速劃弦時手一張一合，彎著的中指、無名指、小指也超過門檻，
       // 誤撥了 40／35／26 次（實測；加勾弦規則前是 0 次），使用者回報過收起的手指誤撥
       const flick = f.name === 'index' && h.prevLm && h.prevLmT !== undefined
@@ -688,10 +697,9 @@ function handleHands(detected, now) {
       // （實測食指伸直比例 1.3 → 單幀掉到 0.8–1.0 → 又回到 1.3），丟掉位置的話，剛好跨過弦的那段路徑就判斷不到。
       // 保留的話，下一幀恢復時用「誤判前那一幀 → 現在」的路徑判斷；真的彎著一段時間，兩幀間隔會超過 maxGapMs，
       // 撥弦判定本來就會擋掉，彎著的手指照樣撥不到（使用者回報過收起的手指誤撥）
-      const canUse = CONFIG.pluckFingers.has(f.name);
-      if (handOk && fingerOk && canUse) handlePlucks(tipKey, p, now);
+      if (handOk && fingerOk) handlePlucks(tipKey, p, now);
       // 除錯：指尖路徑穿過弦卻沒觸發時，記下原因（使用者回報：手快速穿過弦卻沒觸發）
-      if (canUse) diagnosePluckMiss(h, f.name, p, now, { handOk, fingerOk, before, hit: pluckCount > hitsBefore, key });
+      diagnosePluckMiss(h, f.name, p, now, { handOk, fingerOk, before, hit: pluckCount > hitsBefore, key });
     }
     h.prevLm = lm; // 下一幀算勾弦速度用
     h.prevLmT = now;
@@ -1161,9 +1169,9 @@ function drawHands() {
       continue;
     }
     if (!h.fsm.canPluck) continue;
-    // 只畫能撥弦的指尖（只用食指撥）
+    // 只畫能撥弦的指尖（伸直的手指）
     for (const f of FINGERS) {
-      if (!CONFIG.pluckFingers.has(f.name) || h.fingers[f.name].state !== 'extended' || !h.tips[f.name]) continue;
+      if (h.fingers[f.name].state !== 'extended' || !h.tips[f.name]) continue;
       const p = h.tips[f.name];
       ctx2d.beginPath();
       ctx2d.arc(p.x, p.y, 6, 0, Math.PI * 2);
@@ -1933,9 +1941,9 @@ const LEVEL_TEXT = {
 };
 const HOW_TEXT = {
   draft: '雙手靠近捏住，再拉開成一條弦，放開就是作答',
-  pluck: '伸直食指劃過弦，就是選它',
-  rhythm: '用食指照剛才的節奏，一下一下劃過弦',
-  beat: '跟著節拍聲，圓圈縮到弦上的那一刻，用食指劃過弦',
+  pluck: '伸直手指劃過弦，就是選它',
+  rhythm: '伸直手指，照剛才的節奏一下一下劃過弦',
+  beat: '跟著節拍聲，圓圈縮到弦上的那一刻，伸直手指劃過弦',
 };
 // 節奏回聲的回饋：先講撥了什麼，再講怎麼改
 function rhythmFeedback(r) {

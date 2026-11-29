@@ -31,6 +31,8 @@ const IN = {
   between: (t) => ({ visible: true, ratio: 0.3, fist: false, t }), // 半開（介於 loosenAt 與 exit）：捏住時會進入放開確認、慢慢累積放開證據
   pinch: (t) => ({ visible: true, ratio: 0.1, fist: false, t }),
   fist: (t) => ({ visible: true, ratio: 0.3, fist: true, t }),
+  // 食指彎進掌心、拇指壓著食指側邊夾（比例變大）：拿著弦時還算拿著
+  curled: (t) => ({ visible: true, ratio: 0.4, fist: false, indexCurled: true, t }),
   invisible: (t) => ({ visible: false, t }),
   edge: (t) => ({ visible: true, atEdge: true, ratio: 0.9, fist: false, t }), // 手有一部分在鏡頭外
 };
@@ -42,7 +44,6 @@ const HAND_SETUPS = {
   pinched: () => { const h = new HandFSM(HO); h.update(IN.pinch(0)); h.update(IN.pinch(60)); return [h, 60]; },
   releasePending: () => { const [h] = HAND_SETUPS.pinched(); h.update(IN.open(70)); return [h, 70]; },
   'fistPending(open)': () => { const h = new HandFSM(HO); h.update(IN.fist(0)); return [h, 0]; },
-  'fistPending(pinched)': () => { const [h] = HAND_SETUPS.pinched(); h.update(IN.fist(70)); return [h, 70]; },
   fist: () => { const h = new HandFSM(HO); h.update(IN.fist(0)); h.update(IN.fist(120)); return [h, 120]; },
   fistExitPending: () => { const [h] = HAND_SETUPS.fist(); h.update(IN.open(121)); return [h, 121]; },
   'lost(pinched)': () => { const [h] = HAND_SETUPS.pinched(); h.update(IN.invisible(70)); return [h, 70]; },
@@ -56,55 +57,60 @@ const HAND_TABLE = {
     open: ['open', 'open'], between: ['open', 'open'], pinch: ['pinchPending', 'pinchPending'],
     fist: ['fistPending', 'fistPending'], invisible: ['lost', 'lost'],
     edge: ['paused', 'paused'],
+    curled: ['open', 'open'],
   },
   pinchPending: {
     open: ['open', 'open'], between: ['open', 'open'], pinch: ['pinchPending', 'pinched'],
     fist: ['fistPending', 'fistPending'], invisible: ['lost', 'lost'],
     edge: ['paused', 'paused'],
+    curled: ['open', 'open'],
   },
   pinched: {
     open: ['releasePending', 'releasePending'], between: ['releasePending', 'releasePending'], pinch: ['pinched', 'pinched'],
-    fist: ['fistPending', 'fistPending'], invisible: ['lost', 'lost'],
+    fist: ['pinched', 'pinched'] /* 拿著弦時握拳＝食指彎著夾，還算拿著 */, invisible: ['lost', 'lost'],
     edge: ['paused', 'paused'],
+    curled: ['pinched', 'pinched'],
   },
   releasePending: {
     open: ['releasePending', 'open'], between: ['releasePending', 'releasePending'], pinch: ['pinched', 'pinched'],
-    fist: ['fistPending', 'fistPending'], invisible: ['lost', 'lost'],
+    fist: ['pinched', 'pinched'] /* 拿著弦時握拳＝食指彎著夾，還算拿著 */, invisible: ['lost', 'lost'],
     edge: ['paused', 'paused'],
+    curled: ['pinched', 'pinched'],
   },
   'fistPending(open)': {
     open: ['open', 'open'], between: ['open', 'open'], pinch: ['pinchPending', 'pinchPending'],
     fist: ['fistPending', 'fist'], invisible: ['lost', 'lost'],
     edge: ['paused', 'paused'],
-  },
-  'fistPending(pinched)': {
-    open: ['releasePending', 'releasePending'], between: ['releasePending', 'releasePending'], pinch: ['pinched', 'pinched'],
-    fist: ['fistPending', 'fist'], invisible: ['lost', 'lost'],
-    edge: ['paused', 'paused'],
+    curled: ['open', 'open'],
   },
   fist: {
     open: ['fistExitPending', 'fistExitPending'], between: ['fistExitPending', 'fistExitPending'],
     pinch: ['fistExitPending', 'fistExitPending'], fist: ['fist', 'fist'], invisible: ['lost', 'lost'],
     edge: ['paused', 'paused'],
+    curled: ['fistExitPending', 'fistExitPending'],
   },
   fistExitPending: {
     open: ['fistExitPending', 'open'], between: ['fistExitPending', 'open'], pinch: ['fistExitPending', 'pinchPending'],
     fist: ['fist', 'fist'], invisible: ['lost', 'lost'],
     edge: ['paused', 'paused'],
+    curled: ['fistExitPending', 'open'],
   },
   'lost(pinched)': {
     open: ['releasePending', 'releasePending'], between: ['releasePending', 'releasePending'], pinch: ['pinched', 'pinched'],
-    fist: ['fistPending', 'fistPending'], invisible: ['lost', 'gone'],
+    fist: ['pinched', 'pinched'] /* 拿著弦時握拳＝食指彎著夾，還算拿著 */, invisible: ['lost', 'gone'],
     edge: ['paused', 'paused'],
+    curled: ['pinched', 'pinched'],
   },
   gone: {
     open: ['gone', 'gone'], between: ['gone', 'gone'], pinch: ['gone', 'gone'],
     fist: ['gone', 'gone'], invisible: ['gone', 'gone'], edge: ['gone', 'gone'],
+    curled: ['gone', 'gone'],
   },
   // 暫停（手有一部分在鏡頭外）：手完整回來後，從原狀態（捏住）用這一幀的輸入繼續；沒有時間上限
   'paused(pinched)': {
     open: ['releasePending', 'releasePending'], between: ['releasePending', 'releasePending'], pinch: ['pinched', 'pinched'],
-    fist: ['fistPending', 'fistPending'], invisible: ['lost', 'lost'], edge: ['paused', 'paused'],
+    fist: ['pinched', 'pinched'] /* 拿著弦時握拳＝食指彎著夾，還算拿著 */, invisible: ['lost', 'lost'], edge: ['paused', 'paused'],
+    curled: ['pinched', 'pinched'],
   },
 };
 
@@ -134,7 +140,6 @@ describe('HandFSM 轉換表（每個狀態 × 每種輸入 × 短／長時間）
       pinched: [true, false, false],
       releasePending: [true, false, false],
       'fistPending(open)': [false, false, true], // 快要握拳（從張開轉過去）仍可撥：快速劃過弦時手指會短暫收起來被看成握拳
-      'fistPending(pinched)': [true, false, false],
       fist: [false, true, false],
       fistExitPending: [false, true, false],
       'lost(pinched)': [true, false, false],
@@ -152,7 +157,7 @@ describe('HandFSM 轉換表（每個狀態 × 每種輸入 × 短／長時間）
       ['pinchPending', 'pinch', 500, ['pinchStart']],
       ['releasePending', 'open', 500, ['pinchEnd']],
       ['fistPending(open)', 'fist', 500, ['fistStart']],
-      ['fistPending(pinched)', 'fist', 500, ['pinchCancel', 'fistStart']],
+      ['pinched', 'fist', 500, []], // 拿著弦時不會因為握拳取消
       ['fist', 'open', 1, []],
       ['fistExitPending', 'open', 500, ['fistEnd']],
       ['fistExitPending', 'pinch', 500, ['fistEnd']],
