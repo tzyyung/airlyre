@@ -45,9 +45,10 @@ export class StringSynth {
     return this.ctx.state === 'running';
   }
 
-  pluck({ freq, velocity, brightness, pan, timbre = 'harp' }) {
+  // sustain：餘音長度倍率（1 = 音色預設；粗弦較長、細弦較短）
+  pluck({ freq, velocity, brightness, pan, timbre = 'harp', sustain = 1 }) {
     if (!this.node) return;
-    this.node.port.postMessage({ type: 'pluck', freq, velocity, brightness, pan, timbre });
+    this.node.port.postMessage({ type: 'pluck', freq, velocity, brightness, pan, timbre, sustain });
   }
 
   // 除錯用：音訊輸出端的延遲估計（秒）

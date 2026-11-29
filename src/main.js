@@ -21,6 +21,7 @@ import { StringSynth } from './audio/synth.js';
 import { VisionClient } from './tracking/visionClient.js';
 import { VIEWS, drawsCameraImage, PoseSmoother } from './core/view.js';
 import { drawScenery } from './core/scenery.js';
+import { gauge, lineWidthFor, brightnessFactor, sustainFactor } from './core/stringGauge.js';
 import { fitPuppet, FACE_POINTS } from './core/puppetFit.js';
 import { FaceLandmarker } from '@mediapipe/tasks-vision';
 import { Calibration, PINCH_TEST_STEPS } from './dev/calibration.js';
@@ -200,6 +201,8 @@ const store = new StringStore({ max: CONFIG.maxStrings, ringMs: 1500, dissolveMs
 let colorIdx = 0;
 const radii = () => ({ end: CONFIG.grabRadius.end * W, body: CONFIG.grabRadius.body * W });
 const minLength = () => CONFIG.minLengthFrac * W;
+// 弦的粗細（0 細 ～ 1 粗），跟著長度走：見 core/stringGauge.js
+const gaugeOf = (s) => gauge(distance(s.a, s.b), { minLen: minLength(), maxLen: 0.75 * W });
 const panFor = (s) => (((s.a.x + s.b.x) / 2 / W) * 2 - 1) * 0.7;
 const willDelete = (s) => isOffscreen(s, W, H, CONFIG.deleteMargin) || distance(s.a, s.b) < minLength();
 
@@ -402,7 +405,9 @@ function pluckString(s, ev) {
   // 撥在弦端較亮、中段較圓潤；越快越亮
   const edge = Math.min(ev.position, 1 - ev.position); // 0..0.5
   const brightness = Math.min(1, (1 - edge * 1.2) * (0.55 + 0.45 * ev.velocity));
-  if (!s.replay) synth.pluck({ freq: s.freq, velocity: ev.velocity, brightness, pan: panFor(s), timbre: settings.timbre });
+  // 粗弦稍暗、餘音稍長；細弦稍亮、稍短（core/stringGauge.js）
+  const g = gaugeOf(s);
+  if (!s.replay) synth.pluck({ freq: s.freq, velocity: ev.velocity, brightness: brightness * brightnessFactor(g), sustain: sustainFactor(g), pan: panFor(s), timbre: settings.timbre });
   s.pluckT = now;
   s.flashT = now;
   s.pluckPos = ev.position;
@@ -882,7 +887,7 @@ function drawString(s, now, hover) {
     ctx2d.shadowColor = s.color;
     ctx2d.shadowBlur = 10 + 30 * glow;
     ctx2d.globalAlpha = baseAlpha * (0.55 * glow + 0.1);
-    ctx2d.lineWidth = 6 + 10 * glow;
+    ctx2d.lineWidth = (6 + 10 * glow) * (lineWidthFor(gaugeOf(s)) / 2.5);
     strokePath(s, off, nx, ny);
     ctx2d.globalAlpha = baseAlpha;
   }
@@ -890,7 +895,7 @@ function drawString(s, now, hover) {
   ctx2d.strokeStyle = mixWhite(s.color, fx.white * flash);
   ctx2d.shadowColor = s.color;
   ctx2d.shadowBlur = 8 + 14 * flash;
-  ctx2d.lineWidth = 2.5 + (2 + 4 * fx.white) * flash;
+  ctx2d.lineWidth = lineWidthFor(gaugeOf(s)) + (2 + 4 * fx.white) * flash; // 長弦（低音）粗、短弦（高音）細
   strokePath(s, off, nx, ny);
   ctx2d.shadowBlur = 0;
   ctx2d.setLineDash([]);

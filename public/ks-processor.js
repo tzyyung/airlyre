@@ -20,15 +20,17 @@ function panGains(pan) {
 }
 
 class KsVoice {
-  constructor(sr, { freq, velocity, brightness, pan, timbre }) {
+  // sustain：餘音長度倍率（粗弦較長、細弦較短），沒給就是 1
+  constructor(sr, { freq, velocity, brightness, pan, timbre, sustain = 1 }) {
     const preset = KS_PRESETS[timbre] || KS_PRESETS.harp;
+    const t60 = preset.t60 * sustain;
     this.delay = sr / freq - 0.5;
     this.size = Math.ceil(this.delay) + 4;
     this.buf = new Float32Array(this.size);
     this.w = 0;
     this.prevOut = 0;
-    this.rho = Math.pow(0.001, 1 / (freq * preset.t60));
-    this.life = Math.ceil(sr * (preset.t60 + 0.3));
+    this.rho = Math.pow(0.001, 1 / (freq * t60));
+    this.life = Math.ceil(sr * (t60 + 0.3));
     [this.gl, this.gr] = panGains(pan);
 
     // 激發訊號：白噪音經一階低通，越亮越少濾波
@@ -73,12 +75,12 @@ class KsVoice {
 }
 
 class LaserVoice {
-  constructor(sr, { freq, velocity, brightness, pan }) {
+  constructor(sr, { freq, velocity, brightness, pan, sustain = 1 }) {
     this.sr = sr;
     this.freq = freq;
     this.t = 0;
     this.phase = 0;
-    this.decay = 0.7;                       // 秒
+    this.decay = 0.7 * sustain;             // 秒
     this.life = Math.ceil(sr * 2.6);
     this.amp = (0.15 + 0.3 * velocity) * 0.5;
     // 泛音數：越亮越多，但不超過 Nyquist
