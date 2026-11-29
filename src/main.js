@@ -199,7 +199,7 @@ controls.addEventListener('change', () => {
   syncPuppetSize();
   stopBeat(); // 換節拍：從頭開始（循環也清掉，速度不同無法沿用）
   if (needsBody()) vision.initBody().catch((err) => console.error('body tracker init failed', err));
-  puppetSmoother.reset(); // 切換畫面模式時，玩偶頭不要從舊位置滑過來
+  puppetSmoothers.clear(); // 切換畫面模式時，玩偶頭不要從舊位置滑過來
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   } catch {
@@ -752,16 +752,34 @@ function sceneryCanvas() {
   return sceneryCache;
 }
 
-// 玩偶頭：臉換成小熊頭
+// 玩偶頭：每一張偵測到的臉都換成小熊頭（曾經只蓋第一張，第二個人入鏡時臉沒被蓋住）。
+// 每隻小熊各自平滑：用和手一樣的位置配對（assignHands）認出「這張臉是上一幀的哪一張」，兩個人同時入鏡時小熊不會互換
+const puppetSmoothers = new Map(); // 臉的 key → { smoother, center }
+let nextFaceId = 1;
 function drawPuppetHead() {
-  const face = faceOnScreen(body.face.landmarks, coverMapper(video.videoWidth, video.videoHeight, W, H));
-  const fit = fitPuppet(face);
-  fit.r *= PUPPET_SIZES[settings.puppetSize].scale; // 使用者選的大小
-  const pose = puppetSmoother.update(fit, performance.now() / 1000); // 平滑，頭才不會抖
-  if (puppetDebug) ctx2d.globalAlpha = puppetDebug === 2 ? 0 : 0.4;
-  drawPuppet(pose);
-  ctx2d.globalAlpha = 1;
-  if (puppetDebug) drawPuppetDebug(face, pose);
+  const map = coverMapper(video.videoWidth, video.videoHeight, W, H);
+  const all = body.face.all ?? [body.face.landmarks];
+  const faces = all.map((lm) => faceOnScreen(lm, map));
+  const fits = faces.map((f) => {
+    const fit = fitPuppet(f);
+    fit.r *= PUPPET_SIZES[settings.puppetSize].scale; // 使用者選的大小
+    return fit;
+  });
+  const prev = new Map([...puppetSmoothers].map(([k, v]) => [k, v.center]));
+  const keys = assignHands(prev, fits.map((f) => ({ x: f.cx, y: f.cy })), 0.3 * W, () => `f${nextFaceId++}`);
+  const now = performance.now() / 1000;
+  keys.forEach((k, i) => {
+    const entry = puppetSmoothers.get(k) ?? { smoother: new PoseSmoother() };
+    const pose = entry.smoother.update(fits[i], now); // 平滑，頭才不會抖
+    entry.center = { x: pose.cx, y: pose.cy };
+    puppetSmoothers.set(k, entry);
+    if (puppetDebug) ctx2d.globalAlpha = puppetDebug === 2 ? 0 : 0.4;
+    drawPuppet(pose);
+    ctx2d.globalAlpha = 1;
+    if (puppetDebug) drawPuppetDebug(faces[i], pose);
+  });
+  // 這一幀沒有對應的臉：拿掉，下次出現時重新開始平滑
+  for (const k of [...puppetSmoothers.keys()]) if (!keys.includes(k)) puppetSmoothers.delete(k);
 }
 
 function drawBackground() {
@@ -854,7 +872,6 @@ function drawPuppetDebug(face, pose) {
 }
 
 // 玩偶頭：小熊。只用一個比例縮放，形狀不變形
-const puppetSmoother = new PoseSmoother();
 function drawPuppet({ cx, cy, r, angle }) {
   const circle = (x, y, rad, color) => {
     ctx2d.beginPath();

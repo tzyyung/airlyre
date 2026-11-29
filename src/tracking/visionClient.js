@@ -173,8 +173,8 @@ export class VisionClient {
         this.maskCtx.putImageData(new ImageData(msg.mask, SMALL_W, SMALL_H), 0, 0);
         this.body.hasMask = true;
       }
-      // 偵測不到臉的幀沿用最後的結果（玩偶頭停在原地繼續蓋著）
-      if (msg.face) this.body.face = { landmarks: msg.face, t: msg.ts };
+      // 偵測不到臉的幀沿用最後的結果（玩偶頭停在原地繼續蓋著）；all：這一幀偵測到的每一張臉
+      if (msg.faces) this.body.face = { landmarks: msg.faces[0], all: msg.faces, t: msg.ts };
     }
   }
 

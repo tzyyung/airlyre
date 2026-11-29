@@ -16,6 +16,7 @@ const FACE_MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmar
 const SMALL_W = 320;
 const SMALL_H = 180;
 const SILHOUETTE_RGB = [148, 163, 220];
+const MAX_FACES = 3;
 
 let fileset = null;
 let hands = null;
@@ -71,7 +72,8 @@ async function initHands() {
 function initBody() {
   bodyLoading ??= (async () => {
     segmenter = (await create(ImageSegmenter, SEGMENTER_MODEL, { outputConfidenceMasks: true, outputCategoryMask: false })).task;
-    face = (await create(FaceLandmarker, FACE_MODEL, { numFaces: 1 })).task;
+    // 最多 3 張臉：每張都要蓋上小熊（曾經只偵測 1 張，第二個人入鏡時臉沒被蓋住）
+    face = (await create(FaceLandmarker, FACE_MODEL, { numFaces: MAX_FACES })).task;
   })();
   return bodyLoading;
 }
@@ -104,8 +106,8 @@ function detectBody(bitmap, ts, wantFace, wantMask = true) {
     mask = new Uint8ClampedArray(SMALL_W * SMALL_H * 4);
     maskToRGBA(person.getAsFloat32Array(), SILHOUETTE_RGB, mask);
   });
-  const lm = wantFace ? face.detectForVideo(bitmap, stamp('face', ts)).faceLandmarks?.[0] ?? null : null;
-  return { mask, face: lm, ms: performance.now() - t0 };
+  const all = wantFace ? face.detectForVideo(bitmap, stamp('face', ts)).faceLandmarks ?? [] : [];
+  return { mask, faces: all.length ? all : null, ms: performance.now() - t0 };
 }
 
 // 同一份程式開成兩個背景執行緒：一個只做手部、一個只做人像分割＋臉部，兩邊同時跑。

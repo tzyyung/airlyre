@@ -40,7 +40,8 @@ export class BodyTracker {
         }
       };
       this.segmenter = await make(ImageSegmenter, SEGMENTER_MODEL, { outputConfidenceMasks: true, outputCategoryMask: false });
-      this.faceLandmarker = await make(FaceLandmarker, FACE_MODEL, { numFaces: 1 });
+      // 最多 3 張臉，每張都蓋上小熊（和背景執行緒版一致）
+      this.faceLandmarker = await make(FaceLandmarker, FACE_MODEL, { numFaces: 3 });
       this.ready = true;
     })();
     return this.loading;
@@ -67,9 +68,10 @@ export class BodyTracker {
 
     if (wantFace) {
       // 用原始解析度：縮小到 320×180 時，一公尺外的臉只剩幾十像素，常常偵測不到
-      const lm = this.faceLandmarker.detectForVideo(video, ts).faceLandmarks?.[0];
+      const all = this.faceLandmarker.detectForVideo(video, ts).faceLandmarks ?? [];
+      const lm = all[0];
       // 478 個關鍵點（0–1 正規化）；偵測不到的幀就沿用最後的結果（玩偶頭停在原地繼續蓋著）
-      if (lm?.length) this.face = { landmarks: lm, t: ts };
+      if (lm?.length) this.face = { landmarks: lm, all, t: ts };
     } else {
       this.face = null;
     }
