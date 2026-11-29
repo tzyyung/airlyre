@@ -1314,7 +1314,15 @@ function updateKeyPress(key, h, now) {
   // 空中鋼琴只算放在鍵盤附近的手：畫面角落其他人的手（滑手機）曾被當成按錯（截圖：還沒彈就有兩個鍵變紅）
   if (scene.state === 'piano' && !handNearKeys(h.lm)) return;
   const rects = scene.state === 'piano' ? pianoKeyRects() : null;
+  // 太小的手不算（使用者：「為什麼沒有手指也照彈？」）：畫面角落後面的人被誤認成一隻小手，手掌長中位 85px、
+  // 一下出現一下消失，又剛好在鍵盤附近的範圍裡。使用者的手掌長 155–255px（recordings/piano-*.json）→ 門檻是鍵寬的 1.4 倍
+  if (rects) {
+    const palm = Math.hypot(h.lm[9].x - h.lm[0].x, h.lm[9].y - h.lm[0].y);
+    if (palm < rects[0].w * 1.4) return;
+  }
   for (const f of pressed) {
+    // 往下量超過一個手掌長是關鍵點在亂跳（那隻假手出現過 1.5–3.6），不是按鍵；實測真的按鍵最大 0.55
+    if (depth[f] > 1) continue;
     // 按鍵測試照提示的那隻手對應；空中鋼琴看按下去的那根指尖在哪個鍵的正上方（照真的鋼琴，可以換指）
     const k = rects ? keyUnderX(h.lm[det.tips[f].tip].x, rects) : pianoKeyOf(PIANO_HAND, f, { thumb: PIANO_THUMB });
     if (k < 0) continue; // 指尖不在任何鍵上
