@@ -70,6 +70,8 @@ const CONFIG = {
   grabRadius: { end: 0.035, body: 0.025 },
   deleteMargin: 0.03,
   // 參考 PlayTheNote Air Harp：四指都能撥、沒有最低速度、力度下限 0.3
+  // 只用食指撥弦（使用者選的）：中指、無名指、小指快速劃弦時常跟著伸出來一起劃過，多出聲音
+  pluckFingers: new Set(['index']),
   pluck: {
     cooldownMs: 80, maxGapMs: 200, maxJump: 0.4, fullSpeed: 1.0,
     minSpeed: 0.05, minVelocity: 0.35, rearmDistance: 0.012, endMargin: 0.04,
@@ -686,9 +688,10 @@ function handleHands(detected, now) {
       // （實測食指伸直比例 1.3 → 單幀掉到 0.8–1.0 → 又回到 1.3），丟掉位置的話，剛好跨過弦的那段路徑就判斷不到。
       // 保留的話，下一幀恢復時用「誤判前那一幀 → 現在」的路徑判斷；真的彎著一段時間，兩幀間隔會超過 maxGapMs，
       // 撥弦判定本來就會擋掉，彎著的手指照樣撥不到（使用者回報過收起的手指誤撥）
-      if (handOk && fingerOk) handlePlucks(tipKey, p, now);
+      const canUse = CONFIG.pluckFingers.has(f.name);
+      if (handOk && fingerOk && canUse) handlePlucks(tipKey, p, now);
       // 除錯：指尖路徑穿過弦卻沒觸發時，記下原因（使用者回報：手快速穿過弦卻沒觸發）
-      diagnosePluckMiss(h, f.name, p, now, { handOk, fingerOk, before, hit: pluckCount > hitsBefore, key });
+      if (canUse) diagnosePluckMiss(h, f.name, p, now, { handOk, fingerOk, before, hit: pluckCount > hitsBefore, key });
     }
     h.prevLm = lm; // 下一幀算勾弦速度用
     h.prevLmT = now;
@@ -1158,9 +1161,9 @@ function drawHands() {
       continue;
     }
     if (!h.fsm.canPluck) continue;
-    // 只畫能撥弦的指尖（伸直的手指）
+    // 只畫能撥弦的指尖（只用食指撥）
     for (const f of FINGERS) {
-      if (h.fingers[f.name].state !== 'extended' || !h.tips[f.name]) continue;
+      if (!CONFIG.pluckFingers.has(f.name) || h.fingers[f.name].state !== 'extended' || !h.tips[f.name]) continue;
       const p = h.tips[f.name];
       ctx2d.beginPath();
       ctx2d.arc(p.x, p.y, 6, 0, Math.PI * 2);
@@ -1930,9 +1933,9 @@ const LEVEL_TEXT = {
 };
 const HOW_TEXT = {
   draft: '雙手靠近捏住，再拉開成一條弦，放開就是作答',
-  pluck: '伸直手指劃過弦，就是選它',
-  rhythm: '伸直手指，照剛才的節奏一下一下劃過弦',
-  beat: '跟著節拍聲，圓圈縮到弦上的那一刻，伸直手指劃過弦',
+  pluck: '伸直食指劃過弦，就是選它',
+  rhythm: '用食指照剛才的節奏，一下一下劃過弦',
+  beat: '跟著節拍聲，圓圈縮到弦上的那一刻，用食指劃過弦',
 };
 // 節奏回聲的回饋：先講撥了什麼，再講怎麼改
 function rhythmFeedback(r) {
