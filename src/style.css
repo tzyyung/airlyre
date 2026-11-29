@@ -465,3 +465,20 @@ button {
   color: var(--muted);
   font-size: 13px;
 }
+
+/* 功能選單按鈕：在右上「選單」按鈕左邊，小一點（給滑鼠用；手用的是「選單」） */
+#keys-btn {
+  position: fixed;
+  right: 100px;
+  top: 30px;
+  padding: 8px 14px;
+  background: rgba(15, 18, 26, 0.75);
+  color: var(--fg);
+  font-size: 14px;
+}
+#keys-btn[hidden] {
+  display: none;
+}
+#keys-btn:hover {
+  background: rgba(125, 211, 252, 0.25);
+}

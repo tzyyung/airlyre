@@ -93,6 +93,7 @@ const viewSel = document.getElementById('view');
 const puppetSizeSel = document.getElementById('puppet-size');
 const puppetSizeLabel = document.getElementById('puppet-size-label');
 const menuBtn = document.getElementById('menu-btn');
+const keysBtn = document.getElementById('keys-btn');
 const panel = document.getElementById('panel');
 const panelTitle = document.getElementById('panel-title');
 const panelMsg = document.getElementById('panel-msg');
@@ -151,6 +152,8 @@ function updateUi() {
   // 設定列：自由演奏與選擇模式都顯示（一開始就能換畫面模式）；音感冒險裡不顯示，關卡進行中換音階會影響答題
   controls.hidden = !playing() || (scn !== 'free' && scn !== 'menu');
   menuBtn.hidden = !playing() || scn === 'menu' || scn === 'title';
+  // 功能選單按鈕（用滑鼠點；手用的「選單」按鈕維持回到選擇模式）
+  keysBtn.hidden = !playing() || scn === 'title';
   panel.hidden = !playing() || scn === 'free' || scn === 'title';
 }
 
@@ -495,9 +498,12 @@ function processHands(now) {
   if (vision.busy) return; // 背景還在算上一張：這張跳過，不排隊
   newVideoFrame = false;
   lastVideoTime = video.currentTime;
-  // 人像分割＋臉部偵測隔一張鏡頭畫面才做（每秒 15 次）：每次要 16–22ms，在背景執行緒裡也會讓下一張手部畫面晚到。
-  // 手部追蹤每張畫面都做；玩偶頭有平滑，更新頻率減半看不出跳動。window.__bodyEvery：除錯用，1 = 每張都做
-  bodyTick = (bodyTick + 1) % (window.__bodyEvery ?? 2);
+  // 人像分割＋臉部偵測不必每張都做：每次 19–44ms，和手部追蹤共用 GPU，做太多會讓手部資料變少
+  // （實測兩隻手時每隻 26–28 筆／秒，沒到鏡頭的 30）。手部追蹤每張畫面都做。
+  // 玩偶：每 3 張一次（每秒 10 次；只用來放小熊頭，有平滑）；剪影：每 2 張一次（遮罩要跟得上身體）
+  // window.__bodyEvery：除錯用，覆寫這個間隔（1 = 每張都做）
+  const bodyEvery = window.__bodyEvery ?? (settings.view === 'puppet' ? 3 : 2);
+  bodyTick = (bodyTick + 1) % bodyEvery;
   vision.request(video, now, { wantBody: needsBody() && bodyTick === 0, wantFace: needsFace(), wantMask: needsMask() });
   if (!needsFace()) vision.clearFace();
 }
@@ -1932,6 +1938,7 @@ const OTHER_KEYS = [
 ];
 
 const keysEl = document.getElementById('keys');
+keysBtn.addEventListener('click', () => openKeys('menu'));
 const keysTitle = document.getElementById('keys-title');
 const keysList = document.getElementById('keys-list');
 const keysFoot = document.getElementById('keys-foot');
