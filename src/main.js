@@ -1,9 +1,11 @@
 import './style.css';
 import { PointFilter } from './core/oneEuro.js';
 import { distance, segmentIntersection } from './core/geometry.js';
-import { lengthToFrequency, quantizeToScale, noteName, midiToFreq } from './core/pitch.js';
+import { lengthToFrequency, quantizeToScale, noteName, midiToFreq, usesFlats, pitchClassName } from './core/pitch.js';
 import { pianoNotes, keyOfFinger } from './core/piano.js';
 import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency, PUPPET_SIZES, TEMPOS } from './core/settings.js';
+// 畫面上的音名照目前的調號寫（F 大調寫 B♭、不寫 A#；使用者：「用成學音樂的」）
+const nameOf = (midi) => noteName(midi, { flats: usesFlats(settings.scale, settings.root) });
 import { pinchPoint, showsGrabHint } from './core/pinch.js';
 import { handReading } from './core/handSignals.js';
 import { Plucker } from './core/plucker.js';
@@ -185,12 +187,15 @@ function fillSelect(sel, entries) {
 }
 fillSelect(scaleSel, Object.entries(SCALES).map(([id, s]) => [id, s.name]));
 fillSelect(rootSel, ROOTS.map((name, i) => [String(i), name]));
+// 調的選項也照調號寫：同一個音在大調寫 B♭、在 G 小調的關係大調裡也是 B♭；換音階時重新標示
+const labelRoots = () => { [...rootSel.options].forEach((o, i) => { o.text = pitchClassName(i, { flats: usesFlats(scaleSel.value, i) }); }); };
 fillSelect(timbreSel, Object.entries(TIMBRES).map(([id, t]) => [id, t.name]));
 fillSelect(viewSel, Object.entries(VIEWS).map(([id, v]) => [id, v.name]));
 fillSelect(puppetSizeSel, Object.entries(PUPPET_SIZES).map(([id, p]) => [id, p.name]));
 fillSelect(tempoSel, Object.entries(TEMPOS).map(([id, t]) => [id, t.name]));
 scaleSel.value = settings.scale;
 rootSel.value = String(settings.root);
+labelRoots();
 timbreSel.value = settings.timbre;
 viewSel.value = settings.view;
 puppetSizeSel.value = settings.puppetSize;
@@ -202,6 +207,7 @@ syncPuppetSize();
 controls.addEventListener('change', () => {
   settings = normalizeSettings({ scale: scaleSel.value, root: Number(rootSel.value), timbre: timbreSel.value, view: viewSel.value, puppetSize: puppetSizeSel.value, tempo: tempoSel.value });
   syncPuppetSize();
+  labelRoots();
   stopBeat(); // 換節拍：從頭開始（循環也清掉，速度不同無法沿用）
   if (needsBody()) vision.initBody().catch((err) => console.error('body tracker init failed', err));
   puppetSmoothers.clear(); // 切換畫面模式時，玩偶頭不要從舊位置滑過來
@@ -991,7 +997,7 @@ function drawDraft(s) {
   ctx2d.lineTo(s.b.x, s.b.y);
   ctx2d.stroke();
   ctx2d.restore();
-  if (ok) label(noteName(s.midi), (s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2 - 22, '#ffffff', 16);
+  if (ok) label(nameOf(s.midi), (s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2 - 22, '#ffffff', 16);
 }
 
 function drawString(s, now, hover) {
@@ -1069,7 +1075,7 @@ function drawString(s, now, hover) {
     }
     ctx2d.restore();
   } else if (!s.label) {
-    label(noteName(s.midi), lp.x, lp.y, s.color, 14 * pop);
+    label(nameOf(s.midi), lp.x, lp.y, s.color, 14 * pop);
   }
   ctx2d.restore();
 }
@@ -1326,7 +1332,7 @@ function drawPianoKeys(now) {
     ctx2d.fillStyle = '#0b0d12';
     ctx2d.font = '700 20px system-ui, sans-serif';
     ctx2d.textAlign = 'center';
-    ctx2d.fillText(piano ? noteName(notes[i]) : String(i + 1), r.x + r.w / 2, r.y + r.h - 14);
+    ctx2d.fillText(piano ? nameOf(notes[i]) : String(i + 1), r.x + r.w / 2, r.y + r.h - 14);
   });
   ctx2d.restore();
 }
@@ -2075,8 +2081,8 @@ function renderLessonPanel(now) {
   } else if (l.state === 'feedback') {
     const r = l.result;
     const q = l.question;
-    if (r.correct) msg = q.target !== undefined ? `答對了！${noteName(q.target)}` : '答對了！';
-    else if (exercise.answerType === 'draft') msg = r.reveal ? `正確是 ${noteName(q.target)}，虛線是它的長度` : DRAFT_HINTS[r.hint](r.triesLeft);
+    if (r.correct) msg = q.target !== undefined ? `答對了！${nameOf(q.target)}` : '答對了！';
+    else if (exercise.answerType === 'draft') msg = r.reveal ? `正確是 ${nameOf(q.target)}，虛線是它的長度` : DRAFT_HINTS[r.hint](r.triesLeft);
     else if (exercise.answerType === 'rhythm') msg = rhythmFeedback(r);
     else if (exercise.answerType === 'beat') msg = `完美 ${r.perfect}、不錯 ${r.good}、沒撥到 ${r.miss}。${r.reveal ? '換下一題' : `再來一次（還有 ${r.triesLeft} 次）`}`;
     else if (!r.reveal) msg = `不對喔，再聽一次想想看（還有 ${r.triesLeft} 次）`;
@@ -2247,7 +2253,7 @@ function drawReveal() {
   ctx2d.lineTo(cx + reveal.len / 2, y);
   ctx2d.stroke();
   ctx2d.restore();
-  label(noteName(reveal.midi), cx - reveal.len / 2 - 28, y, '#ffffff', 16);
+  label(nameOf(reveal.midi), cx - reveal.len / 2 - 28, y, '#ffffff', 16);
 }
 
 // 右上角「選單」：伸直的食指尖停在上面 0.8 秒

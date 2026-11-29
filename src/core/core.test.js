@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { fingerRatio, fingerRatio3D, FINGERS, FINGER_3D, relativeTipSpeed, FLICK_SPEED } from './fingers.js';
 import { OneEuroFilter } from './oneEuro.js';
 import { segmentIntersection } from './geometry.js';
-import { lengthToFrequency, quantizeToScale, noteName, PENTATONIC_MAJOR } from './pitch.js';
+import { lengthToFrequency, quantizeToScale, noteName, usesFlats, PENTATONIC_MAJOR } from './pitch.js';
 import { pinchRatio, handScale, tipsOutNext, showsGrabHint } from './pinch.js';
 import TIPS_NEAR_EDGE from './fsm/fixtures/tips-near-edge-2026-11-29.json';
 import { Plucker } from './plucker.js';
@@ -86,6 +86,18 @@ describe('pitch', () => {
   it('音名', () => {
     expect(noteName(60)).toBe('C4');
     expect(noteName(69)).toBe('A4');
+  });
+
+  it('音名照調號寫（使用者：用成學音樂的）', () => {
+    const name = (midi, scale, root) => noteName(midi, { flats: usesFlats(scale, root) });
+    expect(name(70, 'major', 5)).toBe('B♭4'); // F 大調的 Fa
+    expect(name(70, 'minor', 2)).toBe('B♭4'); // D 小調（關係大調 F）
+    expect(name(66, 'major', 7)).toBe('F#4'); // G 大調的 Ti
+    expect(name(63, 'major', 3)).toBe('E♭4'); // E♭ 大調的主音
+    expect(usesFlats('minor', 9)).toBe(false); // A 小調（關係大調 C）
+    expect(usesFlats('major', 6)).toBe(false); // G♭／F# 取 F#
+    expect(['C4', 'D4'].map((_, i) => noteName(60 + 2 * i))).toEqual(['C4', 'D4']);
+    expect([61, 61].map(noteName)).toEqual(['C#4', 'C#4']); // .map 傳進來的索引不能被當成要用降記號
   });
 });
 

@@ -24,5 +24,18 @@ export function quantizeToScale(freq, scale, root = 0) {
   return { midi: best, freq: midiToFreq(best) };
 }
 
-const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-export const noteName = (midi) => `${NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
+// 音名照調號寫（使用者：「用成學音樂的」）：F 大調的第 4 個音是 B♭，不是 A#。
+// 第二個參數用物件：.map(noteName) 會把索引當第二個參數傳進來，用布林值的話索引 1、2… 會被當成要用降記號
+const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLATS = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+export const pitchClassName = (pc, { flats = false } = {}) => (flats ? FLATS : SHARPS)[((pc % 12) + 12) % 12];
+export const noteName = (midi, opts) => `${pitchClassName(midi, opts)}${Math.floor(midi / 12) - 1}`;
+
+// 這個調用不用降記號：看「關係大調」的主音，F、B♭、E♭、A♭、D♭ 大調用降記號，其他用升記號（G♭／F# 取 F#）。
+// 小調類（小調、五聲小調、藍調）的關係大調在主音上方小三度（D 小調 → F 大調）
+const MINOR_LIKE = new Set(['minor', 'pentatonicMinor', 'blues']);
+const FLAT_MAJORS = new Set([5, 10, 3, 8, 1]);
+export function usesFlats(scaleId, root) {
+  const major = MINOR_LIKE.has(scaleId) ? (root + 3) % 12 : root;
+  return FLAT_MAJORS.has(major);
+}
