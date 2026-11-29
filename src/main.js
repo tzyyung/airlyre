@@ -1340,11 +1340,15 @@ function startLevel(id) {
   placeReplayString();
 }
 
+// 「再聽一次」：橫的、放在上方中間（提示框下面、作答弦上面）。
+// 原本直的放在最右邊，手伸過去很容易超出鏡頭畫面（使用者回報）
 function placeReplayString() {
-  const x = W - Math.max(70, 0.08 * W);
-  const r = store.all().find((s) => s.replay) ?? fixedString({ x, y: H * 0.38 }, { x, y: H * 0.62 }, { replay: true, label: '再聽一次' });
-  r.a = { x, y: H * 0.38 };
-  r.b = { x, y: H * 0.62 };
+  const half = Math.max(90, 0.08 * W);
+  const y = H * 0.22;
+  const a = { x: W / 2 - half, y }, b = { x: W / 2 + half, y };
+  const r = store.all().find((s) => s.replay) ?? fixedString(a, b, { replay: true, label: '再聽一次' });
+  r.a = a;
+  r.b = b;
 }
 
 // 作答弦（撥弦作答的關卡）：依題目配置；長度一樣，不洩漏答案
@@ -1622,7 +1626,7 @@ function updateLesson(now) {
   renderLessonPanel(now);
 }
 
-const REPLAY_TIP = '撥右邊的弦可以再聽一次';
+const REPLAY_TIP = '撥上方的「再聽一次」可以再聽一次';
 const LEVEL_TEXT = {
   hideSeek: { goal: '有個音躲起來了，照冷熱提示找到它', attempt: '拉弦找出躲起來的音', tip: `越熱越接近，找到就放開。${REPLAY_TIP}` },
   higherLower: { goal: '兩條弦各響一次，撥比較高的那一條', attempt: '哪一條比較高？撥它', tip: REPLAY_TIP },
@@ -1692,7 +1696,7 @@ function renderLessonPanel(now) {
     const stars = starsFor(l.score);
     panelTitle.textContent = `${info.name}　${starText(stars)}`;
     msg = `答對 ${l.score.correct} / ${l.score.total} 題${unlockedNew ? '，下一關開放了！' : ''}`;
-    sub = '撥右邊的弦再玩一次，或把食指停在「地圖」上回去選關';
+    sub = '撥上方的「再玩一次」，或把食指停在「地圖」上回去選關';
   }
   // 跟著拍子撥：校正中
   if (beatCalib) {
