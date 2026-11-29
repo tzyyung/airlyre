@@ -32,8 +32,8 @@ import { gauge, lineWidthFor, brightnessFactor, sustainFactor } from './core/str
 import { quantize, clicksBetween, slotSec, LoopRecorder, SLOTS_PER_BEAT, SLOTS_PER_BAR } from './core/beat.js';
 import { fitPuppet, FACE_POINTS } from './core/puppetFit.js';
 import { FaceLandmarker } from '@mediapipe/tasks-vision';
-import { Calibration, PINCH_TEST_STEPS, FINGER_TEST_STEPS, PIANO_TEST_STEPS, PIANO_HAND, pianoKeyOf } from './dev/calibration.js';
-import { KeyPressDetector } from './core/keyPress.js';
+import { Calibration, PINCH_TEST_STEPS, FINGER_TEST_STEPS, PIANO_TEST_STEPS, PIANO_HAND, PIANO_THUMB, PIANO_KEYS, pianoKeyOf } from './dev/calibration.js';
+import { KeyPressDetector, FIVE_TIPS } from './core/keyPress.js';
 import { poseSvg } from './dev/poseIcon.js';
 import { SceneFSM } from './core/fsm/sceneFsm.js';
 import { LessonFSM } from './core/fsm/lessonFsm.js';
@@ -1283,7 +1283,7 @@ function drawHud(now) {
 // 鍵的位置只跟畫面大小有關，分析紀錄時用同一個算法算回來（存檔裡有畫面大小）
 // 空中鋼琴是 8 個鍵（左右手各 4 個，中間留空隙分組）；按鍵測試是 4 個
 function pianoKeyRects() {
-  const n = scene.state === 'piano' ? 8 : 4;
+  const n = scene.state === 'piano' ? 8 : PIANO_KEYS;
   const w = Math.max(56, W * 0.05), gap = 8, groupGap = n === 8 ? Math.max(24, W * 0.03) : 0;
   const total = n * w + (n - 1) * gap + groupGap;
   // 空中鋼琴的鍵放低一點：上方是五線譜
@@ -1301,14 +1301,17 @@ let practiceRestartAt = null;
 window.__practice = () => practice; // 除錯：照譜練習的進度、是否在按錯後的等待中
 window.__keyPresses = [];
 function updateKeyPress(key, h, now) {
-  h.keyPress ??= new KeyPressDetector();
-  const { pressed, depth } = h.keyPress.update(now, h.lm);
+  // 按鍵測試（有拇指時用五根）和空中鋼琴（四根）各用各的偵測器
+  const test = scene.state === 'keyTest';
+  if (test) h.keyPressTest ??= new KeyPressDetector({ tips: PIANO_THUMB ? FIVE_TIPS : undefined });
+  else h.keyPress ??= new KeyPressDetector();
+  const { pressed, depth } = (test ? h.keyPressTest : h.keyPress).update(now, h.lm);
   // 按鍵測試照提示的那隻手對應；空中鋼琴：手在左半邊彈左組、右半邊彈右組，組內照指根左右順序
   const keyOf = scene.state === 'piano' ? key8OfFinger(h.lm, W) : null;
   // 空中鋼琴只算放在鍵盤附近的手：畫面角落其他人的手（滑手機）曾被當成按錯（截圖：還沒彈就有兩個鍵變紅）
   if (scene.state === 'piano' && !handNearKeys(h.lm)) return;
   for (const f of pressed) {
-    const k = keyOf ? keyOf[f] : pianoKeyOf(PIANO_HAND, f);
+    const k = keyOf ? keyOf[f] : pianoKeyOf(PIANO_HAND, f, { thumb: PIANO_THUMB });
     keyFlash[k] = now;
     if (scene.state === 'piano') {
       playPianoKey(k, depth[f]);

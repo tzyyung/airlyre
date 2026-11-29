@@ -19,24 +19,27 @@ export const FINGER_TIPS = [
   { name: 'ring', mcp: 13, tip: 16 },
   { name: 'pinky', mcp: 17, tip: 20 },
 ];
+// 加上拇指的五根（實驗中：鋼琴的五指位置要用拇指，使用者問「鋼琴家真的是這樣彈的嗎」後先測拇指）。
+// 拇指尖相對拇指根部（第 2 點）往下多少；拇指按下去偏側面，這個量法準不準要看實測
+export const FIVE_TIPS = [{ name: 'thumb', mcp: 2, tip: 4 }, ...FINGER_TIPS];
 
 // 每根手指指尖相對指根往下多少（手掌長為單位）。lm：畫面座標的 21 點（{x, y} 或 [x, y]）
-export function tipDrops(lm) {
+export function tipDrops(lm, tips = FINGER_TIPS) {
   const p = (i) => (Array.isArray(lm[i]) ? { x: lm[i][0], y: lm[i][1] } : lm[i]);
   const palm = Math.hypot(p(9).x - p(0).x, p(9).y - p(0).y) || 1;
-  return FINGER_TIPS.map((f) => (p(f.tip).y - p(f.mcp).y) / palm);
+  return tips.map((f) => (p(f.tip).y - p(f.mcp).y) / palm);
 }
 
 export class KeyPressDetector {
-  constructor({ windowMs = 200, threshold = 0.15, releaseFrac = 0.5 } = {}) {
-    Object.assign(this, { windowMs, threshold, releaseFrac });
-    this.history = []; // [{ t, drops: [4] }]
-    this.down = [false, false, false, false];
+  constructor({ windowMs = 200, threshold = 0.15, releaseFrac = 0.5, tips = FINGER_TIPS } = {}) {
+    Object.assign(this, { windowMs, threshold, releaseFrac, tips });
+    this.history = []; // [{ t, drops: [每根手指] }]
+    this.down = tips.map(() => false);
   }
 
   // 每幀餵一次；回傳這一幀新按下去的手指（0 食指 … 3 小指）陣列，以及每根手指目前的往下量
   update(t, lm) {
-    const drops = tipDrops(lm);
+    const drops = tipDrops(lm, this.tips);
     this.history.push({ t, drops });
     while (this.history.length && t - this.history[0].t > this.windowMs) this.history.shift();
     const depth = drops.map((d, i) => d - Math.min(...this.history.map((h) => h.drops[i])));
@@ -55,6 +58,6 @@ export class KeyPressDetector {
 
   reset() {
     this.history = [];
-    this.down = [false, false, false, false];
+    this.down = this.tips.map(() => false);
   }
 }

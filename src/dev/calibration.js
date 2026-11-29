@@ -31,22 +31,31 @@ export const FINGER_TEST_STEPS = [
 // 收資料用來決定「哪一根手指按下去」要怎麼判斷；判斷規則（實驗中）見 core/keyPress.js，判斷成按下去的鍵會亮。
 // key：要按的鍵（0–3，由左到右）；'all' 是輪流按；null 是放著不按（對照組）。
 // 畫面是鏡像：左手從左到右是小指 → 食指，右手是食指 → 小指
-// 手指（0 食指 … 3 小指）對應第幾個鍵（0–3，由左到右）
-export const pianoKeyOf = (hand, i) => (hand === 'left' ? 3 - i : i);
+// 手指對應第幾個鍵（由左到右）。thumb：有拇指時 i 是 0 拇指 … 4 小指（5 個鍵），沒有時 0 食指 … 3 小指（4 個鍵）
+export const pianoKeyOf = (hand, i, { thumb = false } = {}) => {
+  const n = thumb ? 5 : 4;
+  return hand === 'left' ? n - 1 - i : i;
+};
 
-export function pianoTestSteps(hand = 'left') {
+export function pianoTestSteps(hand = 'left', { thumb = false } = {}) {
   const name = hand === 'left' ? '左手' : '右手';
-  const keyOf = (i) => pianoKeyOf(hand, i);
-  const fingers = [['Index', '食指'], ['Middle', '中指'], ['Ring', '無名指'], ['Pinky', '小指']];
-  const p = hand === 'left' ? 'pianoL' : 'pianoR';
+  const keyOf = (i) => pianoKeyOf(hand, i, { thumb });
+  const fingers = [...(thumb ? [['Thumb', '拇指']] : []), ['Index', '食指'], ['Middle', '中指'], ['Ring', '無名指'], ['Pinky', '小指']];
+  const p = `piano${hand === 'left' ? 'L' : 'R'}${thumb ? '5' : ''}`;
+  const n = fingers.length;
+  const order = Array.from({ length: n }, (_, i) => i + 1).join('、');
+  const from = hand === 'left' ? `${fingers[n - 1][1]}到${fingers[0][1]}` : `${fingers[0][1]}到${fingers[n - 1][1]}`;
   return [
     { id: `${p}Hover`, text: `${name}放在鍵的上方，不要按`, key: null },
     ...fingers.map(([id, zh], i) => ({ id: `${p}${id}`, text: `${name}${zh}按第 ${keyOf(i) + 1} 個鍵，按 4 下`, key: keyOf(i) })),
-    { id: `${p}Seq`, text: `${name}四根手指輪流按 1、2、3、4（${hand === 'left' ? '小指到食指' : '食指到小指'}）`, key: 'all' },
+    { id: `${p}Seq`, text: `${name}${n === 5 ? '五' : '四'}根手指輪流按 ${order}（${from}）`, key: 'all' },
   ];
 }
-export const PIANO_HAND = 'left'; // 使用者：先用左手
-export const PIANO_TEST_STEPS = pianoTestSteps(PIANO_HAND);
+// 第一輪：左手四指（recordings/piano-left*.json）。第二輪：右手五指含拇指（鋼琴五指位置，右手由左到右是拇指 → 小指）
+export const PIANO_HAND = 'right';
+export const PIANO_THUMB = true;
+export const PIANO_KEYS = PIANO_THUMB ? 5 : 4;
+export const PIANO_TEST_STEPS = pianoTestSteps(PIANO_HAND, { thumb: PIANO_THUMB });
 
 export class Calibration {
   // 準備 4 秒、記錄 2 秒：使用者回報記錄太長、換下一個姿勢太快
