@@ -674,8 +674,11 @@ function handleHands(detected, now) {
       const wlm = worldOf.get(key);
       if (wlm) h.fingers[f.name].update(fingerRatio3D(wlm, f), now);
       else h.fingers[f.name].state = h.fingers2d[f.name].update(fingerRatio(lm, f), now);
-      // 能撥：手指伸直，或正在勾（指尖相對手腕動得快，見 relativeTipSpeed）
-      const flick = h.prevLm && h.prevLmT !== undefined ? relativeTipSpeed(h.prevLm, lm, f, now - h.prevLmT) > FLICK_SPEED : false;
+      // 能撥：手指伸直，或食指正在勾（指尖相對手腕動得快，見 relativeTipSpeed）。
+      // 勾弦只開放給食指：其他三指也開放時，快速劃弦時手一張一合，彎著的中指、無名指、小指也超過門檻，
+      // 誤撥了 40／35／26 次（實測；加勾弦規則前是 0 次），使用者回報過收起的手指誤撥
+      const flick = f.name === 'index' && h.prevLm && h.prevLmT !== undefined
+        ? relativeTipSpeed(h.prevLm, lm, f, now - h.prevLmT) > FLICK_SPEED : false;
       const fingerOk = h.fingers[f.name].state === 'extended' || flick;
       const before = { ...plucker.stats };
       const hitsBefore = pluckCount;
