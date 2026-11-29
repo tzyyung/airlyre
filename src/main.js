@@ -1346,11 +1346,12 @@ function updateKeyPress(key, h, now) {
     if (!hits.some((x) => x.f === f) && crossesKey(prev, tip, rects[practice.target])) hits.push({ f, k: practice.target, crossed: true });
   }
   for (const { f, k } of hits) {
+    // 按錯就停在原地（使用者：彈錯就先維持那個音不要跳過）；照節奏還沒出現的音按下去不算、不出聲
+    const r = scene.state === 'piano' ? practice?.press(k, now) : null;
+    if (r === 'early') continue;
     keyFlash[k] = now;
     if (scene.state === 'piano') {
       playPianoKey(k, depth[f]);
-      // 按錯就停在原地（使用者：彈錯就先維持那個音不要跳過；無名指與小指也一樣）
-      const r = practice?.press(k, now);
       if (r === 'wrong') keyWrong[k] = now;
       if (r === 'done') {
         showPop('完成！', 'good');
@@ -1513,14 +1514,17 @@ function drawPianoKeys(now) {
   pianoKeyRects().forEach((r, i) => {
     const lit = now - keyFlash[i] < KEY_FLASH_MS;
     const wrong = now - keyWrong[i] < KEY_FLASH_MS * 2;
-    const guide = target === i && !locked;
+    // 照節奏：還沒到出現的時間，要按的鍵只畫外框（準備）；時間到才填滿顏色
+    const ready = practice?.ready(now) ?? true;
+    const guide = target === i && !locked && ready;
+    const coming = target === i && !locked && !ready;
     ctx2d.beginPath();
     ctx2d.roundRect(r.x, r.y, r.w, r.h, 8);
     ctx2d.fillStyle = wrong ? '#fca5a5' : lit ? '#fde68a' : locked ? 'rgba(255, 255, 255, 0.3)' : guide ? HAND_COLOR[nowNote.hand] : 'rgba(255, 255, 255, 0.85)';
     ctx2d.fill();
     // 要按的鍵寫「右手／拇指」；還沒開始彈時，起始位置的鍵淡淡寫上該放哪根手指（使用者：用手指頭來寫）
     const home = piano && practice && practice.i === 0 && !practice.done ? homeOfKey(i) : null;
-    const label = guide ? nowNote : home;
+    const label = guide || coming ? nowNote : home; // 還沒到時間也先寫要用哪根手指，讓手先準備
     if (label && !locked) {
       ctx2d.fillStyle = guide ? '#ffffff' : HAND_COLOR[label.hand];
       ctx2d.textAlign = 'center';
@@ -1531,7 +1535,11 @@ function drawPianoKeys(now) {
       ctx2d.fillText(FINGER_NAMES[label.finger], r.x + r.w / 2, r.y + r.h * 0.45);
       ctx2d.textBaseline = 'alphabetic';
     }
-    if (after === i && !guide && !locked) {
+    if (coming) {
+      ctx2d.lineWidth = 4;
+      ctx2d.strokeStyle = HAND_COLOR[nowNote.hand];
+      ctx2d.stroke();
+    } else if (after === i && !guide && !locked && ready) {
       ctx2d.lineWidth = 3;
       ctx2d.strokeStyle = HAND_COLOR[nextNote.hand];
       ctx2d.globalAlpha = 0.6;

@@ -85,9 +85,9 @@ describe('SongPractice：照譜練習', () => {
   it('按對才往下走；按錯停在原地', () => {
     const p = new SongPractice(TWO_TIGERS);
     expect(p.press(DO, 0)).toBe('ok');
-    expect(p.press(8, 100)).toBe('wrong');
+    expect(p.press(8, 800)).toBe('wrong');
     expect(p.target).toBe(DO + 1);
-    expect(p.press(DO + 1, 1200)).toBe('ok');
+    expect(p.press(DO + 1, 1900)).toBe('ok');
   });
 
   it('按錯後 1 秒內按什麼都不算（使用者：一直亂按就過了）', () => {
@@ -101,7 +101,7 @@ describe('SongPractice：照譜練習', () => {
 
   it('亂按很難過：每 100ms 按一個隨便的鍵 10 秒，停 1 秒時前進的音比不停少很多', () => {
     const mash = (lockMs) => {
-      const p = new SongPractice(TWO_TIGERS, undefined, { lockMs });
+      const p = new SongPractice(TWO_TIGERS, undefined, { lockMs, beatMs: 0 }); // 只看按錯後的等待
       let seed = 1;
       const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
       for (let t = 0; t < 10000; t += 100) p.press(Math.floor(rnd() * 9), t);
@@ -113,18 +113,43 @@ describe('SongPractice：照譜練習', () => {
 
   it('按到旁邊的鍵也停住（使用者：彈錯就先維持那個音不要跳過）', () => {
     const p = new SongPractice(TWO_TIGERS);
-    for (let i = 0; i < 27; i++) p.press(p.target, i * 500);
+    for (let i = 0; i < 27; i++) p.press(p.target, i * 2000);
     expect(p.target).toBe(0); // 低 Sol
-    expect(p.press(1, 20000)).toBe('wrong');
+    expect(p.press(1, 60000)).toBe('wrong');
     expect(p.target).toBe(0);
   });
 
   it('彈完回報 done，之後不再前進；restart 從頭', () => {
     const p = new SongPractice(TWO_TIGERS);
-    const results = songNotes(TWO_TIGERS).map((_, i) => p.press(p.target, i * 500));
+    const results = songNotes(TWO_TIGERS).map((_, i) => p.press(p.target, i * 2000));
     expect(results.at(-1)).toBe('done');
-    expect(p.press(DO, 99999)).toBe('idle');
+    expect(p.press(DO, 999999)).toBe('idle');
     p.restart();
     expect(p.target).toBe(DO);
+  });
+
+  it('照節奏出現：下一個音等剛彈那個音的拍數才出現，之前按不算（使用者：要依照旋律出現）', () => {
+    const p = new SongPractice(TWO_TIGERS, undefined, { beatMs: 750 });
+    expect(p.ready(0)).toBe(true); // 第一個音一進來就出現
+    expect(p.press(DO, 1000)).toBe('ok'); // Do（四分音符，1 拍）
+    expect(p.ready(1500)).toBe(false);
+    expect(p.press(DO + 1, 1500)).toBe('early'); // 還沒到 1 拍
+    expect(p.target).toBe(DO + 1);
+    expect(p.ready(1750)).toBe(true);
+    expect(p.press(DO + 1, 5000)).toBe('ok'); // 出現後一直等，晚按也算
+  });
+
+  it('二分音符等 2 拍、八分音符等半拍', () => {
+    const p = new SongPractice(TWO_TIGERS, undefined, { beatMs: 1000 });
+    let t = 0;
+    for (let i = 0; i < 10; i++) { t += 3000; p.press(p.target, t); } // 彈完前 10 個音，下一個是第 3 小節的 Sol（二分音符）
+    expect(p.notes[p.i].beats).toBe(2);
+    t += 3000; p.press(p.target, t); // 彈這個二分音符
+    expect(p.ready(t + 1999)).toBe(false);
+    expect(p.ready(t + 2000)).toBe(true);
+    while (p.notes[p.i].beats !== 0.5) { t += 3000; p.press(p.target, t); }
+    t += 3000; p.press(p.target, t); // 彈一個八分音符
+    expect(p.ready(t + 499)).toBe(false);
+    expect(p.ready(t + 500)).toBe(true);
   });
 });
