@@ -148,7 +148,6 @@ export function events(st) {
     }
     if (h.s === 'pinched') {
       go('pinchEnd', (s) => { set(s, { s: 'open' }); step(s, { [k]: ['pinchEnd'] }); });
-      go('pinchCancel+fistStart', (s) => { set(s, { s: 'fist' }); step(s, { [k]: ['pinchCancel', 'fistStart'] }); });
       for (const pos of ['A', 'B', 'F', 'S', 'T']) if (pos !== h.pos) go(`move@${pos}`, (s) => { set(s, { pos }); step(s, {}); });
     }
     if (h.s === 'fist') go('fistEnd', (s) => { set(s, { s: 'open' }); step(s, { [k]: ['fistEnd'] }); });

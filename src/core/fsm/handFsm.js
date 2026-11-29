@@ -1,5 +1,6 @@
 // 每隻手的姿勢狀態機：把原始訊號（捏合比例、握拳、是否偵測到）轉成穩定姿勢。
-// 所有防抖集中在這裡；送出的事件只有：pinchStart / pinchEnd / pinchCancel / fistStart / fistEnd / lost / found / gone
+// 所有防抖集中在這裡；送出的事件只有：pinchStart / pinchEnd / fistStart / fistEnd / lost / found / gone
+// （曾有 pinchCancel：捏住時握拳就取消。拿著弦時握拳改成算夾著（keyGrip）後不會再發生，已拿掉）
 //
 //   open ──比例<enter──▶ pinchPending ──持續 holdMs──▶ pinched ──比例>loosenAt──▶ releasePending ──放開證據累滿──▶ open
 //   放開判定 = 序貫變化偵測（CUSUM，Page 1954；SPRT 用在偵測改變時的形式）：
@@ -14,7 +15,7 @@
 //       所以門檻放在 5，只擋極端晃動。擋假放開主要靠「快速往回收」。
 //   手掌離鏡頭近時，張開也只在 0.4 上下抖；舊規則「連續 releaseMs 都 > exit」一抖就歸零，永遠放不掉
 //   （使用者回報，截圖量得比例約 0.41）。研究與依據見 docs/research/fsm-gesture-literature.md。
-//   open / pinched ──握拳──▶ fistPending ──持續 fistMs──▶ fist ──不握拳──▶ fistExitPending ──持續 fistExitMs──▶ open
+//   open ──握拳──▶ fistPending ──持續 fistMs──▶ fist ──不握拳──▶ fistExitPending ──持續 fistExitMs──▶ open
 //   任何狀態 ──偵測不到──▶ lost（凍結原狀態）──graceMs 內回來──▶ 原狀態；超過 ──▶ gone
 //            （從畫面邊緣出去的手，也就是消失前在 paused 或有點接近邊緣，等 edgeGraceMs）
 //   任何狀態 ──手有一部分在鏡頭外（atEdge）──▶ paused（凍結原狀態、不送事件、沒有時間上限）
@@ -52,7 +53,6 @@ export class HandFSM {
 
   get pinching() {
     const s = this.effective;
-    if (s === 'fistPending') return this.fistFrom === 'pinched' || this.fistFrom === 'releasePending';
     return s === 'pinched' || s === 'releasePending';
   }
 
@@ -70,9 +70,9 @@ export class HandFSM {
 
   // 只有張開的手能撥弦（快要捏、捏住、握拳都不行）
   // 「快要握拳」也可以撥：只是過渡狀態，快速劃過弦時手指會短暫收起來被看成握拳（實測），擋掉的話劃過的那一下就沒了。
-  // 只限從張開轉過去的；從捏住轉過去的（fistFrom = pinched）不行
+  // （快要握拳一定是從張開轉過去的：拿著弦時握拳算夾著，不會進到這裡）
   get canPluck() {
-    return this.state === 'open' || (this.state === 'fistPending' && this.fistFrom === 'open');
+    return this.state === 'open' || this.state === 'fistPending';
   }
 
   // 畫面上出現第三隻手時，看不到的那隻立刻視為離開
@@ -151,7 +151,6 @@ export class HandFSM {
         this.since = t;
       }
       if (t - this.since >= this.fistMs) {
-        if (this.fistFrom === 'pinched' || this.fistFrom === 'releasePending') ev.push('pinchCancel');
         this.state = 'fist';
         ev.push('fistStart');
       }

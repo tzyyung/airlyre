@@ -664,7 +664,7 @@ function handleHands(detected, now) {
     const a = hands.get(key)?.pp, b = other ? hands.get(other)?.pp : null;
     record({
       t: Math.round(now), key, pinchStart: {
-        result: action.role(key), mode: action.mode, strings: store.all().length,
+        result: action.role(key), mode: action.mode, scene: scene.state, strings: store.all().length,
         partnerRoleBefore: other ? rolesBefore.get(other) : null,
         partnerEditAgeMs: other && editSince.has(other) ? Math.round(now - editSince.get(other)) : null,
         distance: a && b ? Math.round(Math.hypot(a.x - b.x, a.y - b.y)) : null,

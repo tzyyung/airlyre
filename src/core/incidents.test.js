@@ -46,8 +46,7 @@ describe('哪些算異常', () => {
     expect(isUnexpectedMiss('手的姿勢：fistPending')).toBe(true);
   });
 
-  it('拿著弦卻被取消或手離開才算掉；正常放開不算', () => {
-    expect(isDroppedHold('edit', ['pinchCancel', 'fistStart'])).toBe(true);
+  it('拿著弦卻手離開才算掉；正常放開不算', () => {
     expect(isDroppedHold('build', ['gone'])).toBe(true);
     expect(isDroppedHold('edit', ['pinchEnd'])).toBe(false);
     expect(isDroppedHold('free', ['gone'])).toBe(false);

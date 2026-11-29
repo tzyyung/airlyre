@@ -154,12 +154,6 @@ export class ActionFSM {
         if (role === 'build') this.#endBuild(key, hands, true);
         this.roles.set(key, 'free');
         break;
-      case 'pinchCancel':
-        if (role === 'fist') break;
-        if (role === 'edit') this.#endEdit(key);
-        if (role === 'build') this.#endBuild(key, hands, false);
-        this.roles.set(key, 'free');
-        break;
       case 'gone':
         if (role === 'edit') this.#endEdit(key);
         if (role === 'build') this.#endBuild(key, hands, false);
@@ -167,7 +161,7 @@ export class ActionFSM {
         if (this.mode === 'clearing') this.mode = 'idle';
         break;
       case 'fistStart': {
-        // 少了 pinchCancel 的情況：先結束進行中的動作
+        // 保險：拿著弦時握拳 HandFSM 算成夾著、不會送 fistStart；萬一收到，先結束進行中的動作
         if (role === 'edit') this.#endEdit(key);
         if (role === 'build') this.#endBuild(key, hands, false);
         this.roles.set(key, 'fist');

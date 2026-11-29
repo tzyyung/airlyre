@@ -196,7 +196,7 @@ describe('HandFSM 隨機壓力測試', () => {
         for (const ev of evs) {
           expect(goneSeen).toBe(false); // gone 之後不能再有事件
           if (ev === 'pinchStart') { expect(pinching).toBe(false); pinching = true; }
-          if (ev === 'pinchEnd' || ev === 'pinchCancel') { expect(pinching).toBe(true); pinching = false; }
+          if (ev === 'pinchEnd') { expect(pinching).toBe(true); pinching = false; }
           if (ev === 'fistStart') { expect(fisting).toBe(false); expect(pinching).toBe(false); fisting = true; }
           if (ev === 'fistEnd') { expect(fisting).toBe(true); fisting = false; }
           if (ev === 'gone') goneSeen = true;
@@ -526,7 +526,7 @@ const ACTION_SETUPS = {
   },
 };
 
-const EVENTS = ['pinchStart', 'pinchStart(弦旁)', 'pinchEnd', 'pinchCancel', 'fistStart', 'fistEnd', 'lost', 'found', 'gone'];
+const EVENTS = ['pinchStart', 'pinchStart(弦旁)', 'pinchEnd', 'fistStart', 'fistEnd', 'lost', 'found', 'gone'];
 
 // 對 h1 送事件後的期望：[h1 角色（gone 後為 free）, 模式, 世界呼叫中必須出現的, 必須不出現的]
 const ACTION_TABLE = {
@@ -534,7 +534,6 @@ const ACTION_TABLE = {
     pinchStart: ['armed', 'idle', [], ['draftStart']],
     'pinchStart(弦旁)': ['edit', 'idle', ['hold'], []],
     pinchEnd: ['free', 'idle', [], []],
-    pinchCancel: ['free', 'idle', [], []],
     fistStart: ['fist', 'idle', [], ['clearAll']],
     fistEnd: ['free', 'idle', [], []],
     lost: ['free', 'idle', [], []],
@@ -545,7 +544,6 @@ const ACTION_TABLE = {
     pinchStart: ['armed', 'idle', [], ['draftStart']],
     'pinchStart(弦旁)': ['armed', 'idle', [], ['hold']],
     pinchEnd: ['free', 'idle', [], []],
-    pinchCancel: ['free', 'idle', [], []],
     fistStart: ['fist', 'idle', [], []],
     fistEnd: ['armed', 'idle', [], []],
     lost: ['armed', 'idle', [], []],
@@ -556,7 +554,6 @@ const ACTION_TABLE = {
     pinchStart: ['build', 'building', [], ['commit', 'cancel']],
     'pinchStart(弦旁)': ['build', 'building', [], ['commit', 'cancel', 'hold']],
     pinchEnd: ['free', 'idle', ['commit'], ['cancel']],
-    pinchCancel: ['free', 'idle', ['cancel'], ['commit']],
     fistStart: ['fist', 'idle', ['cancel'], ['commit']],
     fistEnd: ['build', 'building', [], ['commit', 'cancel']],
     lost: ['build', 'building', [], ['commit', 'cancel']],
@@ -567,7 +564,6 @@ const ACTION_TABLE = {
     pinchStart: ['edit', 'idle', [], ['release']],
     'pinchStart(弦旁)': ['edit', 'idle', [], ['release']],
     pinchEnd: ['free', 'idle', ['release'], []],
-    pinchCancel: ['free', 'idle', ['release'], []],
     fistStart: ['fist', 'idle', ['release'], []],
     fistEnd: ['edit', 'idle', [], ['release']],
     lost: ['edit', 'idle', [], ['release']],
@@ -578,7 +574,6 @@ const ACTION_TABLE = {
     pinchStart: ['spent', 'idle', [], ['draftStart']],
     'pinchStart(弦旁)': ['spent', 'idle', [], ['hold']],
     pinchEnd: ['free', 'idle', [], []],
-    pinchCancel: ['free', 'idle', [], []],
     fistStart: ['fist', 'idle', [], []],
     fistEnd: ['spent', 'idle', [], []],
     lost: ['spent', 'idle', [], []],
@@ -589,7 +584,6 @@ const ACTION_TABLE = {
     pinchStart: ['fist', 'idle', [], ['draftStart']],
     'pinchStart(弦旁)': ['fist', 'idle', [], ['hold']],
     pinchEnd: ['fist', 'idle', [], []],
-    pinchCancel: ['fist', 'idle', [], []],
     fistStart: ['fist', 'idle', [], []],
     fistEnd: ['free', 'idle', [], []],
     lost: ['fist', 'idle', [], []],
@@ -600,7 +594,6 @@ const ACTION_TABLE = {
     pinchStart: ['fist', 'clearing', [], ['draftStart']],
     'pinchStart(弦旁)': ['fist', 'clearing', [], ['hold']],
     pinchEnd: ['fist', 'clearing', [], []],
-    pinchCancel: ['fist', 'clearing', [], []],
     fistStart: ['fist', 'clearing', [], []],
     fistEnd: ['free', 'idle', [], ['clearAll']],
     lost: ['fist', 'clearing', [], []],

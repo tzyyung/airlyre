@@ -229,8 +229,8 @@ describe('ActionFSM：動作與手的角色', () => {
     expect(names(w)).not.toContain('cancel');
   });
 
-  it('拉弦中手離開（gone）或握拳（pinchCancel）→ 取消', () => {
-    for (const ev of ['gone', 'pinchCancel']) {
+  it('拉弦中手離開（gone）→ 取消', () => {
+    for (const ev of ['gone']) {
       const w = fakeWorld();
       const a = new ActionFSM({ world: w, clearHoldMs: 800 });
       const hands = new Map([['h1', H({ x: 0, y: 0 })], ['h2', H({ x: 300, y: 0 })]]);
@@ -703,7 +703,6 @@ describe('拉著弦時食指彎下去（改用拇指壓食指側邊夾）：還�
     it(`實測 ${seg.from}ms：食指彎著的整段都還拿著、位置照樣跟手，不會判成握拳`, () => {
       const out = run(seg.frames);
       const evs = out.flatMap((o) => o.ev);
-      expect(evs).not.toContain('pinchCancel');
       expect(evs).not.toContain('fistStart');
       for (const o of out.filter((o) => o.idx < CURL_AT)) {
         expect(o.pinching).toBe(true);

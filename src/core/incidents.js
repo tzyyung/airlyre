@@ -38,6 +38,6 @@ export class IncidentLog {
 const EXPECTED_MISS = [/^冷卻中$/, /^還沒離開弦$/, /^動作角色：(edit|build|spent|armed)$/];
 export const isUnexpectedMiss = (reason) => !EXPECTED_MISS.some((re) => re.test(reason));
 
-// 拿著弦（抓弦 edit、拉弦 build）卻不是正常放開就結束：被取消或手被判離開
+// 拿著弦（抓弦 edit、拉弦 build）卻不是正常放開就結束：手被判離開
 export const isDroppedHold = (roleBefore, events) =>
-  (roleBefore === 'edit' || roleBefore === 'build') && (events.includes('pinchCancel') || events.includes('gone'));
+  (roleBefore === 'edit' || roleBefore === 'build') && events.includes('gone');

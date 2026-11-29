@@ -99,9 +99,8 @@ stateDiagram-v2
   releasePending --> open: 持續 50ms / pinchEnd
   open --> fistPending: 握拳
   pinched --> fistPending: 握拳（仍算捏住）
-  fistPending --> fist: 持續 120ms / fistStart（從捏住來的先送 pinchCancel）
+  fistPending --> fist: 持續 120ms / fistStart（拿著弦時握拳算夾著，不會進到這裡）
   fistPending --> open: 不握拳（原本 open）
-  fistPending --> pinched: 不握拳（原本 pinched）
   fist --> fistExitPending: 不握拳
   fistExitPending --> fist: 又握拳
   fistExitPending --> open: 持續 100ms / fistEnd
@@ -120,9 +119,9 @@ stateDiagram-v2
 | 手的角色 | 進入 | 離開 |
 | --- | --- | --- |
 | free | 預設 | — |
-| edit | 在弦附近 pinchStart | pinchEnd／pinchCancel／gone → 放下弦（拖出畫面或太短就刪除） |
+| edit | 在弦附近 pinchStart | pinchEnd／gone → 放下弦（拖出畫面或太短就刪除） |
 | armed | 在空白處 pinchStart | 另一手 pinchStart 時捏合點在畫面寬 12% 內 → 兩手轉 build（先靠近再拉開）；太遠則維持 armed；pinchEnd → free |
-| build | 拉弦中 | pinchEnd → 固定；pinchCancel／gone → 取消 |
+| build | 拉弦中 | pinchEnd → 固定；gone → 取消 |
 | spent | 拉弦結束時仍捏著的另一手 | pinchEnd → free（要先放開才能拉下一條） |
 | fist | fistStart | fistEnd |
 
