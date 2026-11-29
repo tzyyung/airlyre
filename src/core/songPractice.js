@@ -4,8 +4,13 @@
 import { songNotes, degreeOf } from './songs.js';
 import { PIANO8_DEGREES } from './piano.js';
 
+// 按錯後 lockMs 內按什麼都不算（使用者：「一直亂按就過了，這樣不對吧」，選了停 1 秒）。
+// 不用「這一小節重來」：無名指和小指本來就約三成會被判混，太嚴格會一直被誤判卡住
 export class SongPractice {
-  constructor(song, degrees = PIANO8_DEGREES) {
+  constructor(song, degrees = PIANO8_DEGREES, { lockMs = 1000 } = {}) {
+    this.lockMs = lockMs;
+    this.lockedUntil = -Infinity;
+    this.mistakes = 0;
     this.song = song;
     this.notes = songNotes(song);
     this.keys = this.notes.map((note) => degrees.indexOf(degreeOf(note)));
@@ -22,15 +27,27 @@ export class SongPractice {
     return this.done ? null : this.keys[this.i];
   }
 
-  // 'ok'：按對、往下一個；'done'：最後一個也按對了；'wrong'：按錯，停在原地；'idle'：已彈完
-  press(key) {
+  locked(t) {
+    return t < this.lockedUntil;
+  }
+
+  // 'ok'：按對、往下一個；'done'：最後一個也按對了；'wrong'：按錯，停在原地並停 lockMs；
+  // 'locked'：按錯後的等待時間內，不算；'idle'：已彈完
+  press(key, t) {
     if (this.done) return 'idle';
-    if (key !== this.keys[this.i]) return 'wrong';
+    if (this.locked(t)) return 'locked';
+    if (key !== this.keys[this.i]) {
+      this.lockedUntil = t + this.lockMs;
+      this.mistakes++;
+      return 'wrong';
+    }
     this.i++;
     return this.done ? 'done' : 'ok';
   }
 
   restart() {
     this.i = 0;
+    this.lockedUntil = -Infinity;
+    this.mistakes = 0;
   }
 }

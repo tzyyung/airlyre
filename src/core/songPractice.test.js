@@ -33,25 +33,47 @@ describe('SongPractice：照譜練習《兩隻老虎》', () => {
 
   it('按對才往下走；按錯停在原地', () => {
     const p = new SongPractice(TWO_TIGERS);
-    expect(p.press(1)).toBe('ok');
-    expect(p.press(5)).toBe('wrong');
+    expect(p.press(1, 0)).toBe('ok');
+    expect(p.press(5, 100)).toBe('wrong');
     expect(p.target).toBe(2);
-    expect(p.press(2)).toBe('ok');
+    expect(p.press(2, 1200)).toBe('ok');
+  });
+
+  it('按錯後 1 秒內按什麼都不算（使用者：一直亂按就過了）', () => {
+    const p = new SongPractice(TWO_TIGERS);
+    expect(p.press(5, 0)).toBe('wrong');
+    expect(p.press(1, 300)).toBe('locked'); // 對的鍵也不算
+    expect(p.press(3, 900)).toBe('locked'); // 再按錯也不會延長、不多記一次
+    expect(p.mistakes).toBe(1);
+    expect(p.press(1, 1000)).toBe('ok');
+  });
+
+  it('亂按很難過：每 100ms 按一個隨便的鍵 10 秒，停 1 秒時前進的音比不停少很多', () => {
+    const mash = (lockMs) => {
+      const p = new SongPractice(TWO_TIGERS, undefined, { lockMs });
+      let seed = 1;
+      const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      for (let t = 0; t < 10000; t += 100) p.press(Math.floor(rnd() * 8), t);
+      return p.i;
+    };
+    // 實測同一組亂數：不停 9 個音、停 1 秒 2 個音
+    expect(mash(1000)).toBeLessThanOrEqual(3);
+    expect(mash(0)).toBeGreaterThanOrEqual(3 * mash(1000));
   });
 
   it('無名指與小指按錯也停住（使用者：彈錯就先維持那個音不要跳過）', () => {
     const p = new SongPractice(TWO_TIGERS);
-    for (let i = 0; i < 30; i++) p.press(p.target);
+    for (let i = 0; i < 30; i++) p.press(p.target, i * 500);
     expect(p.target).toBe(0); // 低 Sol（左手小指）
-    expect(p.press(1)).toBe('wrong'); // 按到旁邊無名指的 Do
+    expect(p.press(1, 20000)).toBe('wrong'); // 按到旁邊無名指的 Do
     expect(p.target).toBe(0);
   });
 
   it('彈完回報 done，之後不再前進；restart 從頭', () => {
     const p = new SongPractice(TWO_TIGERS);
-    const results = songNotes(TWO_TIGERS).map(() => p.press(p.target));
+    const results = songNotes(TWO_TIGERS).map((_, i) => p.press(p.target, i * 500));
     expect(results.at(-1)).toBe('done');
-    expect(p.press(1)).toBe('idle');
+    expect(p.press(1, 99999)).toBe('idle');
     p.restart();
     expect(p.target).toBe(1);
   });

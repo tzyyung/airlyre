@@ -5,6 +5,7 @@ import { lengthToFrequency, quantizeToScale, noteName, midiToFreq, usesFlats, pi
 import { piano8Notes, key8OfFinger } from './core/piano.js';
 import { TWO_TIGERS } from './core/songs.js';
 import { SongPractice } from './core/songPractice.js';
+import { keySignature, staffStep, stemUp, ledgerSteps, SHARP_STEPS, FLAT_STEPS, KEY_FINGERING, keyHand } from './core/staff.js';
 import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency, PUPPET_SIZES, TEMPOS } from './core/settings.js';
 // 畫面上的音名照目前的調號寫（F 大調寫 B♭、不寫 A#；使用者：「用成學音樂的」）
 const nameOf = (midi) => noteName(midi, { flats: usesFlats(settings.scale, settings.root) });
@@ -1285,7 +1286,8 @@ function pianoKeyRects() {
   const n = scene.state === 'piano' ? 8 : 4;
   const w = Math.max(56, W * 0.05), gap = 8, groupGap = n === 8 ? Math.max(24, W * 0.03) : 0;
   const total = n * w + (n - 1) * gap + groupGap;
-  const x0 = W / 2 - total / 2, top = H * 0.45, h = H * 0.17;
+  // 空中鋼琴的鍵放低一點：上方是五線譜
+  const x0 = W / 2 - total / 2, top = H * (n === 8 ? 0.53 : 0.45), h = H * 0.17;
   return Array.from({ length: n }, (_, i) => ({ x: x0 + i * (w + gap) + (i >= 4 ? groupGap : 0), y: top, w, h }));
 }
 // 按鍵偵測（實驗中，見 core/keyPress.js）：判斷成按下去的那個鍵亮 0.25 秒，使用者直接看準不準。
@@ -1296,6 +1298,7 @@ const keyWrong = Array(8).fill(-Infinity); // 照譜練習按錯：那個鍵閃�
 // 照譜練習（使用者：「兩隻手 8 個鍵 + 照譜練習，讓我能練習」）：進空中鋼琴時開始，彈完 2 秒後從頭再來
 let practice = null;
 let practiceRestartAt = null;
+window.__practice = () => practice; // 除錯：照譜練習的進度、是否在按錯後的等待中
 window.__keyPresses = [];
 function updateKeyPress(key, h, now) {
   h.keyPress ??= new KeyPressDetector();
@@ -1310,7 +1313,7 @@ function updateKeyPress(key, h, now) {
     if (scene.state === 'piano') {
       playPianoKey(k, depth[f]);
       // 按錯就停在原地（使用者：彈錯就先維持那個音不要跳過；無名指與小指也一樣）
-      const r = practice?.press(k);
+      const r = practice?.press(k, now);
       if (r === 'wrong') keyWrong[k] = now;
       if (r === 'done') {
         showPop('完成！', 'good');
@@ -1320,50 +1323,117 @@ function updateKeyPress(key, h, now) {
     window.__keyPresses.push({ t: Math.round(now), hand: key, finger: f, key: k, step: calib.status(now)?.step?.id ?? null, depth: depth.map((d) => +d.toFixed(2)) });
   }
 }
-// 照譜練習的簡譜：上方一張卡片，兩行各 4 小節。彈過的變暗，現在要彈的亮起來；
-// 八分音符加底線，延長的拍子畫「-」，低八度在數字下面加點、高八度在上面加點
+// 照譜練習的五線譜（使用者：「鋼琴譜應該也要照正式的來」）：高音譜號、調號、4/4、照時值畫的音符、
+// 符桿方向、八分音符橫槓、小節線與終止線；音符上方是鋼琴指法（1 拇指 … 5 小指），左手藍、右手粉紅。
+// 彈過的變淡，現在要彈的用那隻手的顏色。兩行各 4 小節
+const HAND_COLOR = { left: '#60a5fa', right: '#f472b6' };
 function drawSongScore() {
   if (scene.state !== 'piano' || !practice) return;
   const song = practice.song;
-  const left = W * 0.18, right = W * 0.82, top = H * 0.185, cardH = Math.max(110, H * 0.19);
-  ctx2d.save();
-  ctx2d.fillStyle = 'rgba(10, 12, 20, 0.78)';
-  ctx2d.beginPath();
-  ctx2d.roundRect(left, top, right - left, cardH, 14);
-  ctx2d.fill();
+  const flats = usesFlats('major', settings.root);
+  const ks = keySignature(settings.root, flats);
+  const gap = 9; // 五線譜線距
+  const left = W * 0.12, right = W * 0.88, top = Math.max(H * 0.17, 136), rowH = 96;
   const rows = 2, perRow = Math.ceil(song.bars.length / rows);
-  const barW = (right - left - 40) / perRow, rowH = cardH / rows;
-  ctx2d.textAlign = 'center';
-  ctx2d.textBaseline = 'middle';
+  ctx2d.save();
+  ctx2d.fillStyle = 'rgba(250, 250, 247, 0.94)'; // 淺色底：五線譜印在白紙上比較好讀
+  ctx2d.beginPath();
+  ctx2d.roundRect(left, top, right - left, rowH * rows + 12, 14);
+  ctx2d.fill();
+  const INK = '#1f2937', DONE = 'rgba(31, 41, 55, 0.3)';
   let idx = 0;
-  song.bars.forEach((bar, b) => {
-    const row = Math.floor(b / perRow), col = b % perRow;
-    const bx = left + 20 + col * barW, cy = top + rowH * (row + 0.5);
-    let beat = 0;
-    for (const note of bar) {
-      const x = bx + ((beat + 0.25) / 4) * barW;
-      const state = idx < practice.i ? 'done' : idx === practice.i ? 'now' : 'todo';
-      ctx2d.fillStyle = state === 'done' ? 'rgba(255,255,255,0.35)' : state === 'now' ? '#fde68a' : '#ffffff';
-      ctx2d.strokeStyle = ctx2d.fillStyle;
-      ctx2d.font = `700 ${state === 'now' ? 30 : 24}px system-ui, sans-serif`;
-      ctx2d.fillText(String(note.d), x, cy);
-      if (note.o !== 0) { ctx2d.beginPath(); ctx2d.arc(x, cy + (note.o < 0 ? 18 : -18), 2.5, 0, Math.PI * 2); ctx2d.fill(); }
-      if (note.beats < 1) { ctx2d.lineWidth = 2; ctx2d.beginPath(); ctx2d.moveTo(x - 9, cy + 13); ctx2d.lineTo(x + 9, cy + 13); ctx2d.stroke(); }
-      for (let k = 1; k < note.beats; k++) {
-        ctx2d.font = '700 24px system-ui, sans-serif';
-        ctx2d.fillText('-', bx + ((beat + k + 0.25) / 4) * barW, cy);
+  for (let row = 0; row < rows; row++) {
+    const bottom = top + 18 + row * rowH + 52; // 第一線（E4）的 y
+    const yOf = (step) => bottom - (step * gap) / 2;
+    const x0 = left + 18, x1 = right - 18;
+    ctx2d.strokeStyle = INK;
+    ctx2d.lineWidth = 1;
+    for (let l = 0; l < 5; l++) { ctx2d.beginPath(); ctx2d.moveTo(x0, yOf(l * 2)); ctx2d.lineTo(x1, yOf(l * 2)); ctx2d.stroke(); }
+    // 高音譜號（G 譜號：圈住第二線 G4）
+    ctx2d.fillStyle = INK;
+    ctx2d.font = `${gap * 7}px "Apple Symbols", "Noto Music", "Segoe UI Symbol", serif`;
+    ctx2d.textAlign = 'left';
+    ctx2d.textBaseline = 'alphabetic';
+    ctx2d.fillText('𝄞', x0 + 2, yOf(-2) + 2);
+    // 調號
+    let x = x0 + gap * 4.2;
+    ctx2d.font = `${gap * 2.6}px system-ui, sans-serif`;
+    ctx2d.textBaseline = 'middle';
+    const steps = ks.type === 'flat' ? FLAT_STEPS : SHARP_STEPS;
+    for (let k = 0; k < ks.count; k++) { ctx2d.fillText(ks.type === 'flat' ? '♭' : '♯', x, yOf(steps[k]) - (ks.type === 'flat' ? gap * 0.35 : 0)); x += gap * 1.1; }
+    // 拍號（只在第一行）
+    if (row === 0) {
+      ctx2d.font = `700 ${gap * 2.2}px Georgia, serif`;
+      ctx2d.textAlign = 'center';
+      ctx2d.fillText('4', x + gap, yOf(6));
+      ctx2d.fillText('4', x + gap, yOf(2));
+      x += gap * 2.6;
+    }
+    x += gap * 0.8;
+    const barW = (x1 - x) / perRow;
+    for (let c = 0; c < perRow; c++) {
+      const b = row * perRow + c;
+      const bar = song.bars[b];
+      const bx = x + c * barW;
+      let beat = 0;
+      const placed = bar.map((note) => {
+        const nx = bx + ((beat + 0.45) / 4) * barW;
+        beat += note.beats;
+        const i = idx++;
+        return { note, nx, i, step: staffStep(note, settings.root, flats), key: practice.keys[i] };
+      });
+      // 八分音符兩兩一組（同一拍）共用符桿方向與橫槓
+      const groupOf = (k) => (placed[k].note.beats < 1 ? Math.floor(placed.slice(0, k).reduce((a, p) => a + p.note.beats, 0)) : null);
+      placed.forEach((p, k) => {
+        const color = p.i < practice.i ? DONE : p.i === practice.i ? HAND_COLOR[keyHand(p.key)] : INK;
+        const y = yOf(p.step);
+        ctx2d.strokeStyle = color;
+        ctx2d.fillStyle = color;
+        ctx2d.lineWidth = 1;
+        for (const ls of ledgerSteps(p.step)) { ctx2d.beginPath(); ctx2d.moveTo(p.nx - 9, yOf(ls)); ctx2d.lineTo(p.nx + 9, yOf(ls)); ctx2d.stroke(); }
+        // 符頭：二分音符空心，其他實心
+        ctx2d.beginPath();
+        ctx2d.ellipse(p.nx, y, gap * 0.62, gap * 0.45, -0.35, 0, Math.PI * 2);
+        ctx2d.lineWidth = 1.6;
+        if (p.note.beats >= 2) ctx2d.stroke(); else ctx2d.fill();
+        // 符桿：同一組八分音符看整組的平均位置
+        const g = groupOf(k);
+        const mates = g === null ? [p] : placed.filter((q, j) => groupOf(j) === g);
+        const up = stemUp(mates.reduce((a, q) => a + q.step, 0) / mates.length);
+        const sx = up ? p.nx + gap * 0.58 : p.nx - gap * 0.58;
+        const tipY = up ? Math.min(...mates.map((q) => yOf(q.step))) - gap * 3.4 : Math.max(...mates.map((q) => yOf(q.step))) + gap * 3.4;
+        ctx2d.lineWidth = 1.3;
+        ctx2d.beginPath(); ctx2d.moveTo(sx, y); ctx2d.lineTo(sx, tipY); ctx2d.stroke();
+        p.stem = { sx, tipY, up };
+        // 指法（音符上方，照手的顏色；彈過的變淡）
+        ctx2d.fillStyle = p.i < practice.i ? DONE : HAND_COLOR[keyHand(p.key)];
+        ctx2d.font = `700 ${p.i === practice.i ? 15 : 12}px system-ui, sans-serif`;
+        ctx2d.textAlign = 'center';
+        ctx2d.fillText(String(KEY_FINGERING[p.key]), p.nx, yOf(12));
+        // 延長：二分音符不用另外畫
+      });
+      // 橫槓
+      const groups = new Map();
+      placed.forEach((p, k) => { const g = groupOf(k); if (g !== null) groups.set(g, [...(groups.get(g) ?? []), p]); });
+      for (const grp of groups.values()) {
+        if (grp.length < 2) continue;
+        ctx2d.strokeStyle = grp.every((p) => p.i < practice.i) ? DONE : INK;
+        ctx2d.lineWidth = gap * 0.5;
+        ctx2d.beginPath(); ctx2d.moveTo(grp[0].stem.sx, grp[0].stem.tipY); ctx2d.lineTo(grp.at(-1).stem.sx, grp.at(-1).stem.tipY); ctx2d.stroke();
       }
-      beat += note.beats;
-      idx++;
+      // 小節線；全曲最後是終止線（細＋粗）
+      const bxEnd = bx + barW;
+      ctx2d.strokeStyle = INK;
+      ctx2d.lineWidth = 1;
+      ctx2d.beginPath(); ctx2d.moveTo(bxEnd, yOf(0)); ctx2d.lineTo(bxEnd, yOf(8)); ctx2d.stroke();
+      if (b === song.bars.length - 1) {
+        ctx2d.lineWidth = 4;
+        ctx2d.beginPath(); ctx2d.moveTo(bxEnd - 3, yOf(0)); ctx2d.lineTo(bxEnd - 3, yOf(8)); ctx2d.stroke();
+        ctx2d.lineWidth = 1;
+        ctx2d.beginPath(); ctx2d.moveTo(bxEnd - 8, yOf(0)); ctx2d.lineTo(bxEnd - 8, yOf(8)); ctx2d.stroke();
+      }
     }
-    if (col < perRow - 1) {
-      ctx2d.strokeStyle = 'rgba(255,255,255,0.4)';
-      ctx2d.lineWidth = 1.5;
-      ctx2d.beginPath();
-      ctx2d.moveTo(bx + barW - 4, cy - 18); ctx2d.lineTo(bx + barW - 4, cy + 18);
-      ctx2d.stroke();
-    }
-  });
+  }
   ctx2d.restore();
 }
 
@@ -1394,16 +1464,36 @@ function drawPianoKeys(now) {
     if (!s || s.phase === 'done') return;
   }
   const notes = piano ? currentPianoNotes() : null;
+  // 照譜練習的引導（使用者：「按鍵應該要先引導（變色）讓我知道怎麼按」）：
+  // 下一個要按的鍵整個填上那隻手的顏色、寫上指法；再下一個用淡框預告；按錯後的 1 秒鍵變暗（等一下再按）
   const target = piano ? practice?.target ?? null : null;
+  const after = piano && practice && !practice.done ? practice.keys[practice.i + 1] ?? null : null;
+  const locked = piano && practice?.locked(now);
   ctx2d.save();
   pianoKeyRects().forEach((r, i) => {
     const lit = now - keyFlash[i] < KEY_FLASH_MS;
     const wrong = now - keyWrong[i] < KEY_FLASH_MS * 2;
+    const guide = target === i && !locked;
     ctx2d.beginPath();
     ctx2d.roundRect(r.x, r.y, r.w, r.h, 8);
-    ctx2d.fillStyle = wrong ? '#fca5a5' : lit ? '#fde68a' : 'rgba(255, 255, 255, 0.85)';
+    ctx2d.fillStyle = wrong ? '#fca5a5' : lit ? '#fde68a' : locked ? 'rgba(255, 255, 255, 0.3)' : guide ? HAND_COLOR[keyHand(i)] : 'rgba(255, 255, 255, 0.85)';
     ctx2d.fill();
-    if (target === i || (s && (s.step.key === i || s.step.key === 'all'))) {
+    if (guide) {
+      ctx2d.fillStyle = '#ffffff';
+      ctx2d.font = '800 34px system-ui, sans-serif';
+      ctx2d.textAlign = 'center';
+      ctx2d.textBaseline = 'middle';
+      ctx2d.fillText(String(KEY_FINGERING[i]), r.x + r.w / 2, r.y + r.h * 0.4);
+      ctx2d.textBaseline = 'alphabetic';
+    }
+    if (after === i && !guide && !locked) {
+      ctx2d.lineWidth = 3;
+      ctx2d.strokeStyle = HAND_COLOR[keyHand(i)];
+      ctx2d.globalAlpha = 0.6;
+      ctx2d.stroke();
+      ctx2d.globalAlpha = 1;
+    }
+    if (s && (s.step.key === i || s.step.key === 'all')) {
       ctx2d.lineWidth = 4;
       ctx2d.strokeStyle = '#7dd3fc';
       ctx2d.stroke();
