@@ -26,7 +26,8 @@ import { gauge, lineWidthFor, brightnessFactor, sustainFactor } from './core/str
 import { quantize, clicksBetween, slotSec, LoopRecorder, SLOTS_PER_BEAT, SLOTS_PER_BAR } from './core/beat.js';
 import { fitPuppet, FACE_POINTS } from './core/puppetFit.js';
 import { FaceLandmarker } from '@mediapipe/tasks-vision';
-import { Calibration, PINCH_TEST_STEPS, FINGER_TEST_STEPS, PIANO_TEST_STEPS } from './dev/calibration.js';
+import { Calibration, PINCH_TEST_STEPS, FINGER_TEST_STEPS, PIANO_TEST_STEPS, PIANO_HAND, pianoKeyOf } from './dev/calibration.js';
+import { KeyPressDetector } from './core/keyPress.js';
 import { poseSvg } from './dev/poseIcon.js';
 import { SceneFSM } from './core/fsm/sceneFsm.js';
 import { LessonFSM } from './core/fsm/lessonFsm.js';
@@ -604,6 +605,7 @@ function handleHands(detected, now) {
     const h = hands.get(key);
     h.lm = lm;
     h.visible = true;
+    if (scene.state === 'keyTest') updateKeyPress(key, h, now);
     h.signals ??= {};
     const { out, cut, nearEdge, atEdge, ratio } = handReading({ raw: rawOf.get(key), lm, memo: h.signals, t: now });
     // 有點出界：握拳無法判定，沿用上一幀（只凍結這個訊號；當成「沒握拳」會誤結束清空）
@@ -1266,21 +1268,34 @@ function drawHud(now) {
   ].join('\n');
 }
 
-// 按鍵測試的 4 個鍵：畫面中間偏下（下方是校正說明框）。指尖進到鍵裡就亮起來，要按的鍵加外框。
+// 按鍵測試的 4 個鍵：畫面中間偏下（下方是校正說明框）。判斷成按下去就亮起來，要按的鍵加外框。
 // 鍵的位置只跟畫面大小有關，分析紀錄時用同一個算法算回來（存檔裡有畫面大小）
 function pianoKeyRects() {
   const w = Math.max(60, W * 0.05), gap = 8, total = 4 * w + 3 * gap;
   const x0 = W / 2 - total / 2, top = H * 0.45, h = H * 0.17;
   return [0, 1, 2, 3].map((i) => ({ x: x0 + i * (w + gap), y: top, w, h }));
 }
+// 按鍵偵測（實驗中，見 core/keyPress.js）：判斷成按下去的那個鍵亮 0.25 秒，使用者直接看準不準。
+// 每次判斷記一筆在 window.__keyPresses（分析用）
+const KEY_FLASH_MS = 250;
+const keyFlash = [-Infinity, -Infinity, -Infinity, -Infinity];
+window.__keyPresses = [];
+function updateKeyPress(key, h, now) {
+  h.keyPress ??= new KeyPressDetector();
+  const { pressed, depth } = h.keyPress.update(now, h.lm);
+  for (const f of pressed) {
+    const k = pianoKeyOf(PIANO_HAND, f);
+    keyFlash[k] = now;
+    window.__keyPresses.push({ t: Math.round(now), hand: key, finger: f, key: k, step: calib.status(now)?.step?.id ?? null, depth: depth.map((d) => +d.toFixed(2)) });
+  }
+}
 function drawPianoKeys(now) {
   if (scene.state !== 'keyTest' || calib.steps !== PIANO_TEST_STEPS) return;
   const s = calib.status(now);
   if (!s || s.phase === 'done') return;
-  const tips = [...hands.values()].filter((h) => h.visible).flatMap((h) => FINGERS.map((f) => h.tips[f.name]).filter(Boolean));
   ctx2d.save();
   pianoKeyRects().forEach((r, i) => {
-    const lit = tips.some((p) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h);
+    const lit = now - keyFlash[i] < KEY_FLASH_MS;
     ctx2d.beginPath();
     ctx2d.roundRect(r.x, r.y, r.w, r.h, 8);
     ctx2d.fillStyle = lit ? '#fde68a' : 'rgba(255, 255, 255, 0.85)';

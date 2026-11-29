@@ -1,0 +1,77 @@
+import { describe, it, expect } from 'vitest';
+import { KeyPressDetector, tipDrops } from './keyPress.js';
+import PIANO from './fixtures/piano-left-2026-11-29.json';
+
+// fixture 每幀 [t, 第 0、5、8、9、12、13、16、17、20 點的 x, y]；還原成 21 點（其他點用不到，補 0）
+const KEEP = [0, 5, 8, 9, 12, 13, 16, 17, 20];
+function frames(step) {
+  return PIANO.steps[step].map(([t, ...xy]) => {
+    const lm = Array.from({ length: 21 }, () => [0, 0]);
+    KEEP.forEach((k, i) => { lm[k] = [xy[2 * i], xy[2 * i + 1]]; });
+    return { t, lm };
+  });
+}
+const run = (step) => {
+  const det = new KeyPressDetector();
+  return frames(step).flatMap(({ t, lm }) => det.update(t, lm).pressed);
+};
+
+describe('tipDrops：指尖相對指根往下多少（手掌長為單位）', () => {
+  it('指尖在指根下面是正的，上面是負的', () => {
+    const lm = Array.from({ length: 21 }, () => ({ x: 0, y: 0 }));
+    lm[9] = { x: 0, y: -100 }; // 手掌長 100
+    lm[5] = { x: 0, y: -100 }; lm[8] = { x: 0, y: -150 }; // 食指伸直朝上
+    lm[13] = { x: 0, y: -100 }; lm[16] = { x: 0, y: -50 }; // 無名指彎下來
+    const d = tipDrops(lm);
+    expect(d[0]).toBeCloseTo(-0.5);
+    expect(d[2]).toBeCloseTo(0.5);
+  });
+});
+
+describe('KeyPressDetector：真手實測（左手，按鍵測試）', () => {
+  const targets = { pianoLIndex: 0, pianoLMiddle: 1, pianoLRing: 2, pianoLPinky: 3 };
+
+  it('每根手指按 4 下：大部分判成那根手指', () => {
+    for (const [step, f] of Object.entries(targets)) {
+      const got = run(step);
+      const ok = got.filter((i) => i === f).length;
+      expect([step, got.length >= 4, ok / got.length >= 0.6]).toEqual([step, true, true]);
+    }
+  });
+
+  it('中指不會被其他手指帶動：全對', () => {
+    const got = run('pianoLMiddle');
+    expect(got.length).toBeGreaterThanOrEqual(4);
+    expect(got.every((i) => i === 1)).toBe(true);
+  });
+
+  it('只比「哪根指尖最低」不行：小指最短、天生最低（這條規則存在的原因）', () => {
+    const lowest = frames('pianoLMiddle').map(({ lm }) => {
+      const ys = [8, 12, 16, 20].map((k) => lm[k][1]);
+      return ys.indexOf(Math.max(...ys));
+    });
+    expect(lowest.filter((i) => i === 3).length / lowest.length).toBeGreaterThan(0.9);
+  });
+
+  it('放著不按：最多誤判 1 次', () => {
+    expect(run('pianoLHover').length).toBeLessThanOrEqual(1);
+  });
+
+  it('按住不放只算一次：往下量回升到門檻一半以下才算放開', () => {
+    const det = new KeyPressDetector({ windowMs: 200, threshold: 0.15 });
+    const lm = (indexDrop) => {
+      const p = Array.from({ length: 21 }, () => ({ x: 0, y: 0 }));
+      p[9] = { x: 0, y: -100 };
+      for (const [mcp, tip] of [[5, 8], [9, 12], [13, 16], [17, 20]]) { p[mcp] = { x: 0, y: -100 }; p[tip] = { x: 0, y: -150 }; }
+      p[8] = { x: 0, y: -150 + indexDrop * 100 };
+      return p;
+    };
+    const presses = [];
+    let t = 0;
+    for (const d of [0, 0, 0.1, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0, 0, 0, 0, 0, 0, 0.3]) {
+      presses.push(...det.update(t, lm(d)).pressed);
+      t += 33;
+    }
+    expect(presses).toEqual([0, 0]); // 第一下按住很久只算一次；放開後再按算第二次
+  });
+});

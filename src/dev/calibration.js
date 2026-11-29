@@ -28,12 +28,15 @@ export const FINGER_TEST_STEPS = [
 ];
 
 // 按鍵測試（按 G）：畫面上畫 4 個鍵，用一隻手的四根手指按（使用者提議：先畫鍵、他來按、收資料；先用左手）。
-// 收資料用來決定「哪一根手指按下去」要怎麼判斷；還沒有判斷規則，鍵只在指尖進到鍵裡時亮起來。
+// 收資料用來決定「哪一根手指按下去」要怎麼判斷；判斷規則（實驗中）見 core/keyPress.js，判斷成按下去的鍵會亮。
 // key：要按的鍵（0–3，由左到右）；'all' 是輪流按；null 是放著不按（對照組）。
 // 畫面是鏡像：左手從左到右是小指 → 食指，右手是食指 → 小指
+// 手指（0 食指 … 3 小指）對應第幾個鍵（0–3，由左到右）
+export const pianoKeyOf = (hand, i) => (hand === 'left' ? 3 - i : i);
+
 export function pianoTestSteps(hand = 'left') {
   const name = hand === 'left' ? '左手' : '右手';
-  const keyOf = (i) => (hand === 'left' ? 3 - i : i); // i：0 食指 … 3 小指
+  const keyOf = (i) => pianoKeyOf(hand, i);
   const fingers = [['Index', '食指'], ['Middle', '中指'], ['Ring', '無名指'], ['Pinky', '小指']];
   const p = hand === 'left' ? 'pianoL' : 'pianoR';
   return [
@@ -42,7 +45,8 @@ export function pianoTestSteps(hand = 'left') {
     { id: `${p}Seq`, text: `${name}四根手指輪流按 1、2、3、4（${hand === 'left' ? '小指到食指' : '食指到小指'}）`, key: 'all' },
   ];
 }
-export const PIANO_TEST_STEPS = pianoTestSteps('left');
+export const PIANO_HAND = 'left'; // 使用者：先用左手
+export const PIANO_TEST_STEPS = pianoTestSteps(PIANO_HAND);
 
 export class Calibration {
   // 準備 4 秒、記錄 2 秒：使用者回報記錄太長、換下一個姿勢太快
