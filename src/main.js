@@ -1,6 +1,6 @@
 import './style.css';
 import { PointFilter } from './core/oneEuro.js';
-import { distance } from './core/geometry.js';
+import { distance, segmentIntersection } from './core/geometry.js';
 import { lengthToFrequency, quantizeToScale, noteName } from './core/pitch.js';
 import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency, PUPPET_SIZES, TEMPOS } from './core/settings.js';
 import { pinchPoint, showsGrabHint } from './core/pinch.js';
@@ -443,11 +443,31 @@ function pluckString(s, ev) {
   spawnBurst(s, ev);
 }
 
+// ---- 撥弦沒觸發的診斷 ----
+// 另外記一份每根手指上一幀的位置（不管能不能撥都更新），路徑穿過弦卻沒觸發時記一筆原因
+let pluckCount = 0;
+function diagnosePluckMiss(h, finger, p, now, { handOk, fingerOk, before, hit, key }) {
+  h.shadow ??= {};
+  const prev = h.shadow[finger];
+  h.shadow[finger] = { p, t: now };
+  if (!prev || hit) return;
+  const crossed = store.pluckable().some((s) => segmentIntersection(prev.p, p, s.a, s.b, CONFIG.pluck.endMargin));
+  if (!crossed) return;
+  const st = plucker.stats;
+  const reason = !handOk ? (action.canPluck(key) ? `手的姿勢：${h.fsm.state}` : `動作角色：${action.role(key)}`)
+    : !fingerOk ? `手指沒伸直：${h.fingers[finger].state}`
+    : st.gap > before.gap ? '兩幀間隔太長' : st.jump > before.jump ? '移動太遠（當成跳點）'
+    : st.slow > before.slow ? '太慢' : st.cooldown > before.cooldown ? '冷卻中' : st.disarmed > before.disarmed ? '還沒離開弦'
+    : '沒有上一幀（剛恢復能撥）';
+  const dt = now - prev.t;
+  record({ t: Math.round(now), key, pluckMiss: { finger, reason, dt: Math.round(dt), speed: Math.round(distance(prev.p, p) / (dt / 1000)) } });
+}
+
 function handlePlucks(tipKey, p, now) {
   const strings = store.pluckable();
   for (const ev of plucker.update(tipKey, p, now, strings)) {
     const s = strings.find((x) => x.id === ev.stringId);
-    if (s) pluckString(s, ev);
+    if (s) { pluckCount++; pluckString(s, ev); }
   }
 }
 
@@ -640,8 +660,12 @@ function handleHands(detected, now) {
       const p = h.tipFilters[f.name].filter(lm[f.tip], t);
       h.tips[f.name] = p;
       const fingerOk = h.fingers[f.name].update(fingerRatio(lm, f), now) === 'extended';
+      const before = { ...plucker.stats };
+      const hitsBefore = pluckCount;
       if (handOk && fingerOk) handlePlucks(tipKey, p, now);
       else plucker.forget(tipKey);
+      // 除錯：指尖路徑穿過弦卻沒觸發時，記下原因（使用者回報：手快速穿過弦卻沒觸發）
+      diagnosePluckMiss(h, f.name, p, now, { handOk, fingerOk, before, hit: pluckCount > hitsBefore, key });
     }
   }
 }
