@@ -106,8 +106,12 @@ function detectBody(bitmap, ts, wantFace, wantMask = true) {
     mask = new Uint8ClampedArray(SMALL_W * SMALL_H * 4);
     maskToRGBA(person.getAsFloat32Array(), SILHOUETTE_RGB, mask);
   });
+  const t1 = performance.now();
   const all = wantFace ? face.detectForVideo(bitmap, stamp('face', ts)).faceLandmarks ?? [] : [];
-  return { mask, faces: all.length ? all : null, ms: performance.now() - t0 };
+  const t2 = performance.now();
+  // 各段時間（除錯）。曾試過加姿態模型找臉沒被偵測到的人：每次多 26ms，低頭的人照樣抓不到，已拿掉
+  const timing = { seg: t1 - t0, face: t2 - t1 };
+  return { mask, faces: all.length ? all : null, timing, ms: t2 - t0 };
 }
 
 // 同一份程式開成兩個背景執行緒：一個只做手部、一個只做人像分割＋臉部，兩邊同時跑。

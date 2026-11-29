@@ -77,6 +77,8 @@ export class VisionClient {
     // 給畫面用的人像資料（介面與 BodyTracker 相同）
     this.body = {
       ready: false, hasMask: false, face: null, ms: 0,
+      timing: null,  // 人像各段時間（ms）：{ seg, face }
+      maskVersion: 0, // 遮罩每更新一次加一（用遮罩算東西的地方，遮罩沒變就不用重算）
       maskCanvas: new OffscreenCanvas(SMALL_W, SMALL_H),
     };
     this.maskCtx = this.body.maskCanvas.getContext('2d');
@@ -155,6 +157,7 @@ export class VisionClient {
       this.localBody.update(video, ts, wantFace);
       this.body.hasMask = this.localBody.hasMask;
       this.body.maskCanvas = this.localBody.maskCanvas;
+      this.body.maskVersion++;
       this.body.face = wantFace ? this.localBody.face : null;
       this.body.ms = this.localBody.ms;
     }
@@ -169,9 +172,11 @@ export class VisionClient {
       this.onHands?.(msg.hands, msg.ts);
     } else if (msg.type === 'body') {
       this.body.ms = msg.ms;
+      this.body.timing = msg.timing ?? null;
       if (msg.mask) {
         this.maskCtx.putImageData(new ImageData(msg.mask, SMALL_W, SMALL_H), 0, 0);
         this.body.hasMask = true;
+        this.body.maskVersion++;
       }
       // 偵測不到臉的幀沿用最後的結果（玩偶頭停在原地繼續蓋著）；all：這一幀偵測到的每一張臉
       if (msg.faces) this.body.face = { landmarks: msg.faces[0], all: msg.faces, t: msg.ts };
