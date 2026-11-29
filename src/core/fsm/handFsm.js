@@ -22,7 +22,7 @@
 //   （手一半在鏡頭外時，關鍵點位置不可信，會被誤判成放開或握拳：使用者回報）
 export class HandFSM {
   // loosenAt：捏住時比例超過這個值，代表手指開始張開（放開途中），位置要凍結
-  constructor({ enter = 0.18, exit = 0.4, holdMs = 60, releaseMs = 50, fistMs = 120, fistExitMs = 100, graceMs = 250, edgeGraceMs = 1500, loosenAt = 0.26, releaseSlowMs = 600,
+  constructor({ enter = 0.18, exit = 0.4, holdMs = 60, releaseMs = 50, fistMs = 120, fistExitMs = 100, graceMs = 250, edgeGraceMs = 3000, loosenAt = 0.26, releaseSlowMs = 600,
     alpha = 0.01, beta = 0.05, closingRate = 3, othersMoving = 5, othersDiscount = 0.4 } = {}) {
     Object.assign(this, { enter, exit, holdMs, releaseMs, fistMs, fistExitMs, graceMs, edgeGraceMs, loosenAt, releaseSlowMs, closingRate, othersMoving, othersDiscount });
     this.threshold = Math.log((1 - beta) / alpha); // A：約 4.55（α 1%、β 5%）
@@ -87,7 +87,8 @@ export class HandFSM {
         ev.push('lost');
       } else if (t - this.lostSince > (this.lostFrom === 'paused' ? this.edgeGraceMs : this.graceMs)) {
         // 從畫面邊緣出去的手（消失前在暫停中）等比較久：手掌大半出了鏡頭時 MediaPipe 會整隻手偵測不到，
-        // 0.25 秒就算離開的話，移回來時捏住已經被取消（實測 recordings/edge-test.json）
+        // 0.25 秒就算離開的話，移回來時捏住已經被取消（實測 recordings/edge-test.json）。
+        // 曾設 1.5 秒：重測時有兩次移出去 2.1–2.2 秒才回來（edge-test-2.json），改成 3 秒
         this.state = 'gone';
         ev.push('gone');
       }

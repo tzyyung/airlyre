@@ -641,26 +641,26 @@ describe('finishedStrings：回饋結束時只清掉作答完的弦', () => {
 
 describe('HandFSM：從畫面邊緣出去的手等比較久（實測：手掌大半出鏡頭時整隻手偵測不到）', () => {
   const start = () => {
-    const h = new HandFSM({ enter: 0.18, exit: 0.4, holdMs: 0, releaseMs: 200, graceMs: 250, edgeGraceMs: 1500 });
+    const h = new HandFSM({ enter: 0.18, exit: 0.4, holdMs: 0, releaseMs: 200, graceMs: 250 }); // 用預設的 edgeGraceMs
     h.update({ visible: true, ratio: 0.05, fist: false, t: 0 });
     h.update({ visible: true, ratio: 0.05, fist: false, t: 10 });
     return h;
   };
 
-  it('貼邊暫停後消失：1 秒內回來，仍然是捏住（沒有送出 gone）', () => {
+  it('貼邊暫停後消失：2.2 秒才回來（實測最久的一次），仍然是捏住（沒有送出 gone）', () => {
     const h = start();
     h.update({ visible: true, ratio: 0.05, fist: false, t: 20, atEdge: true });
     expect(h.state).toBe('paused');
-    const evs = [30, 500, 1000].flatMap((t) => h.update({ visible: false, t }));
+    const evs = [30, 1000, 2240].flatMap((t) => h.update({ visible: false, t }));
     expect(evs).not.toContain('gone');
-    h.update({ visible: true, ratio: 0.05, fist: false, t: 1100 });
+    h.update({ visible: true, ratio: 0.05, fist: false, t: 2250 });
     expect(h.pinching).toBe(true);
   });
 
-  it('貼邊暫停後消失超過 1.5 秒：算離開', () => {
+  it('貼邊暫停後消失超過 3 秒：算離開', () => {
     const h = start();
     h.update({ visible: true, ratio: 0.05, fist: false, t: 20, atEdge: true });
-    const evs = [30, 1000, 1600].flatMap((t) => h.update({ visible: false, t }));
+    const evs = [30, 1000, 3100].flatMap((t) => h.update({ visible: false, t }));
     expect(evs).toContain('gone');
   });
 
