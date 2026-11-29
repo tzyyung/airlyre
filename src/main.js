@@ -9,7 +9,6 @@ import { Plucker } from './core/plucker.js';
 import { FINGERS, fingerRatio, fingerRatio3D, FINGER_3D, relativeTipSpeed, FLICK_SPEED } from './core/fingers.js';
 import { pickTarget, applyDrag, isOffscreen } from './core/editor.js';
 import { coverMapper } from './core/viewport.js';
-import { othersMask } from './core/othersMask.js';
 import { pluckVisuals } from './core/fx.js';
 import { isFist, fistMetrics } from './core/gesture.js';
 import { IncidentLog, isUnexpectedMiss, isDroppedHold } from './core/incidents.js';
@@ -827,30 +826,6 @@ function drawPuppetHead() {
   for (const k of [...puppetSmoothers.keys()]) if (!keys.includes(k)) puppetSmoothers.delete(k);
 }
 
-// 沒有小熊頭的人：整個塗成剪影色（使用者選的；見 core/othersMask.js）。
-// 遮罩每更新一次才重算；臉也是同一次結果帶回來的，所以跟著遮罩更新就好
-const othersCanvas = new OffscreenCanvas(1, 1);
-const othersCtx = othersCanvas.getContext('2d');
-let othersVersion = -1;
-function drawOthers() {
-  if (!body.hasMask) return;
-  const c = body.maskCanvas, w = c.width, h = c.height;
-  if (body.maskVersion !== othersVersion) {
-    othersVersion = body.maskVersion;
-    if (othersCanvas.width !== w || othersCanvas.height !== h) { othersCanvas.width = w; othersCanvas.height = h; }
-    const img = c.getContext('2d').getImageData(0, 0, w, h);
-    const alpha = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) alpha[i] = img.data[i * 4 + 3];
-    const faces = (body.face?.all ?? []).map((lm) => ({ x: lm.reduce((a, p) => a + p.x, 0) / lm.length, y: lm.reduce((a, p) => a + p.y, 0) / lm.length }));
-    const keep = othersMask(alpha, w, h, faces);
-    for (let i = 0; i < w * h; i++) img.data[i * 4 + 3] = keep[i] ? 255 : 0; // 完全不透明：要遮得住臉
-    othersCtx.putImageData(img, 0, 0);
-  }
-  ctx2d.save();
-  ctx2d.filter = 'blur(3px)'; // 小遮罩放大後邊緣柔化
-  drawCover(othersCanvas);
-  ctx2d.restore();
-}
 
 function drawBackground() {
   const live = app.state === 'camera' && video.readyState >= 2;
@@ -864,11 +839,8 @@ function drawBackground() {
     drawCover(video);
     ctx2d.fillStyle = 'rgba(8, 10, 16, 0.5)';
     ctx2d.fillRect(0, 0, W, H);
-    // 玩偶：臉換成小熊頭；沒有小熊頭的人塗成剪影
-    if (settings.view === 'puppet') {
-      drawOthers();
-      drawPuppetHead();
-    }
+    // 玩偶：每一張偵測到的臉都換成小熊頭
+    if (settings.view === 'puppet') drawPuppetHead();
     return;
   }
   const g = ctx2d.createLinearGradient(0, 0, 0, H);

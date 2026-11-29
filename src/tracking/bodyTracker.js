@@ -41,7 +41,7 @@ export class BodyTracker {
       };
       this.segmenter = await make(ImageSegmenter, SEGMENTER_MODEL, { outputConfidenceMasks: true, outputCategoryMask: false });
       // 最多 3 張臉，每張都蓋上小熊（和背景執行緒版一致）
-      this.faceLandmarker = await make(FaceLandmarker, FACE_MODEL, { numFaces: 3 });
+      this.faceLandmarker = await make(FaceLandmarker, FACE_MODEL, { numFaces: 5 });
       this.ready = true;
     })();
     return this.loading;

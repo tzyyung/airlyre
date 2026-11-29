@@ -16,7 +16,7 @@ const FACE_MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmar
 const SMALL_W = 320;
 const SMALL_H = 180;
 const SILHOUETTE_RGB = [148, 163, 220];
-const MAX_FACES = 3;
+const MAX_FACES = 5; // 和 aidaface（同樣用 FaceLandmarker、VIDEO 模式）一樣最多 5 張
 
 let fileset = null;
 let hands = null;
@@ -72,7 +72,7 @@ async function initHands() {
 function initBody() {
   bodyLoading ??= (async () => {
     segmenter = (await create(ImageSegmenter, SEGMENTER_MODEL, { outputConfidenceMasks: true, outputCategoryMask: false })).task;
-    // 最多 3 張臉：每張都要蓋上小熊（曾經只偵測 1 張，第二個人入鏡時臉沒被蓋住）
+    // 每張偵測到的臉都蓋上小熊（曾經只偵測 1 張，第二個人入鏡時臉沒被蓋住）
     face = (await create(FaceLandmarker, FACE_MODEL, { numFaces: MAX_FACES })).task;
   })();
   return bodyLoading;
