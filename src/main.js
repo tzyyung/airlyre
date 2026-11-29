@@ -662,8 +662,11 @@ function handleHands(detected, now) {
       const fingerOk = h.fingers[f.name].update(fingerRatio(lm, f), now) === 'extended';
       const before = { ...plucker.stats };
       const hitsBefore = pluckCount;
+      // 不能撥的這一幀不丟掉上一幀的位置：快速劃過時畫面模糊，手指常被誤判成彎起來一幀
+      // （實測食指伸直比例 1.3 → 單幀掉到 0.8–1.0 → 又回到 1.3），丟掉位置的話，剛好跨過弦的那段路徑就判斷不到。
+      // 保留的話，下一幀恢復時用「誤判前那一幀 → 現在」的路徑判斷；真的彎著一段時間，兩幀間隔會超過 maxGapMs，
+      // 撥弦判定本來就會擋掉，彎著的手指照樣撥不到（使用者回報過收起的手指誤撥）
       if (handOk && fingerOk) handlePlucks(tipKey, p, now);
-      else plucker.forget(tipKey);
       // 除錯：指尖路徑穿過弦卻沒觸發時，記下原因（使用者回報：手快速穿過弦卻沒觸發）
       diagnosePluckMiss(h, f.name, p, now, { handOk, fingerOk, before, hit: pluckCount > hitsBefore, key });
     }

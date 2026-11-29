@@ -284,3 +284,22 @@ describe('Plucker：記錄手指真正劃過弦的時刻（節奏判定用）', 
     expect(ev.t).toBeCloseTo(1020);
   });
 });
+
+describe('Plucker：中間有一幀不能撥（快速移動時手指被誤判成彎起來），仍然抓得到跨過弦的那一下', () => {
+  it('不呼叫 update 的那一幀被跳過，下一幀用前後兩幀的路徑判斷；時間照路徑內插', () => {
+    const pl = new Plucker({ minSpeed: 0, rearmDistance: 0 });
+    const s = { id: 1, a: { x: 100, y: 0 }, b: { x: 100, y: 200 } };
+    pl.update('i', { x: 40, y: 100 }, 1000, [s]);
+    // 1033：這一幀手指被誤判成彎起來，主程式不呼叫 update（也不 forget）
+    const [ev] = pl.update('i', { x: 160, y: 100 }, 1066, [s]);
+    expect(ev).toBeDefined();
+    expect(ev.t).toBeCloseTo(1033);
+  });
+
+  it('真的彎著一段時間（超過兩幀最長間隔）：恢復時那段路徑不算，彎著的手指撥不到', () => {
+    const pl = new Plucker({ minSpeed: 0, rearmDistance: 0, maxGapMs: 200 });
+    const s = { id: 1, a: { x: 100, y: 0 }, b: { x: 100, y: 200 } };
+    pl.update('i', { x: 40, y: 100 }, 1000, [s]);
+    expect(pl.update('i', { x: 160, y: 100 }, 1400, [s])).toEqual([]);
+  });
+});
