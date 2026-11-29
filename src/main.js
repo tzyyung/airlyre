@@ -488,6 +488,8 @@ const body = vision.body;    // ready、hasMask、maskCanvas、face、ms
 window.__body = body; // 除錯：從主控台檢查剪影遮罩與臉部偵測
 window.__vision = vision;
 window.__lesson = () => ({ lesson, exercise }); // 除錯：從主控台看目前關卡與題目
+// 除錯（只在開發模式）：照場景規則一層層選進去看畫面，不用手在選單裡選。例：__scene('select:adventure', 'select:beatTap')
+if (import.meta.env.DEV) window.__scene = (...events) => events.map((e) => scene.send(e));
 window.__beat = () => ({ beat, looper, time: synth.time, beatCalib, beatRun, beatOffset }); // 除錯：節拍、循環錄音、跟著拍子撥的狀態
 // 風景模式只做手部追蹤：不畫小熊頭（使用者要求），所以人像分割、臉部偵測都不需要
 const needsBody = () => settings.view === 'silhouette' || settings.view === 'puppet';
@@ -1666,41 +1668,45 @@ function drawRest(e, x, y, color) {
   }
 }
 
-function drawRhythmTimeline(now) {
-  if (!lesson || exercise?.answerType !== 'rhythm') return;
-  const st = lesson.state;
-  if (st !== 'prompt' && st !== 'attempt' && st !== 'feedback') return;
-  const q = lesson.question, s = answerStringOf('r');
-  if (!q || !s) return;
-  const BAR = 4;
-  // 卡片：放在「再聽一次」與作答弦之間，深色底（疊在小熊、背景上也看得清楚）
-  const left = s.a.x, right = s.b.x, cardH = Math.max(112, H * 0.15), top = H * 0.385 - cardH / 2;
+// 節奏譜卡片（節奏回聲、跟著拍子撥共用）：一條線的節奏譜＋唱名，每小節 4 拍。
+// beats：每一下在第幾拍；bars：幾小節；headBeat：播放線在第幾拍（null 不畫）；
+// litUpTo：開始拍 ≤ 這個值的音符亮起來（null 都不亮）；taps：[{ beat, ok }] 你撥的位置
+function drawRhythmCard({ left, right, top, cardH, beats, bars = 1, headBeat = null, litUpTo = null, taps = [] }) {
+  const BAR = 4, total = BAR * bars;
   const staffY = top + cardH * 0.42, tapY = staffY + 26, sylY = top + cardH - 14;
   const xs = left + 46, xe = right - 18;
-  const xOf = (beat) => timeToX(beat, 0, BAR, xs, xe) + 10;
+  const xOf = (beat) => timeToX(beat, 0, total, xs, xe) + 10;
   ctx2d.save();
+  // 深色底（疊在小熊、背景上也看得清楚）
   ctx2d.fillStyle = 'rgba(10, 12, 20, 0.78)';
   ctx2d.beginPath();
   ctx2d.roundRect(left, top, right - left, cardH, 14);
   ctx2d.fill();
-  // 譜線、小節線、4/4 拍號
+  // 譜線、頭尾與中間的小節線、4/4 拍號
   ctx2d.strokeStyle = 'rgba(255,255,255,0.6)';
   ctx2d.lineWidth = 1.5;
   ctx2d.beginPath();
   ctx2d.moveTo(xs - 8, staffY); ctx2d.lineTo(xe, staffY);
   ctx2d.moveTo(xs - 8, staffY - 18); ctx2d.lineTo(xs - 8, staffY + 18);
   ctx2d.moveTo(xe, staffY - 18); ctx2d.lineTo(xe, staffY + 18);
+  for (let k = 1; k < bars; k++) {
+    const x = timeToX(k * BAR, 0, total, xs, xe) - 6; // 跟下一小節第一個音符拉開，才不會看成音符的一部分
+    ctx2d.moveTo(x, staffY - 18); ctx2d.lineTo(x, staffY + 18);
+  }
   ctx2d.stroke();
   ctx2d.fillStyle = 'rgba(255,255,255,0.75)';
   ctx2d.font = '700 15px system-ui, sans-serif';
   ctx2d.textAlign = 'center';
   ctx2d.fillText('4', left + 24, staffY - 3);
   ctx2d.fillText('4', left + 24, staffY + 14);
-  // 播放線（示範時從示範開始；作答時從你撥的第一下開始），單位換成「拍」
-  const headMs = st === 'prompt' && rhythmPromptStart !== null ? now - rhythmPromptStart
-    : st === 'attempt' && rhythmTaps.length ? now - rhythmTaps[0] : null;
-  const headBeat = headMs === null ? null : headMs / q.beatMs;
-  const events = rhythmToNotation(q.beats, BAR);
+  // 每小節各自轉成音符與休止符（休止符不能跨小節）
+  const events = [];
+  for (let k = 0; k < bars; k++) {
+    const inBar = beats.filter((b) => b >= k * BAR - 1e-6 && b < (k + 1) * BAR - 1e-6).map((b) => b - k * BAR);
+    const evs = inBar.length ? rhythmToNotation(inBar, BAR)
+      : [{ type: 'rest', start: 0, beats: 2, value: 'h' }, { type: 'rest', start: 2, beats: 2, value: 'h' }];
+    for (const e of evs) events.push({ ...e, start: e.start + k * BAR });
+  }
   const notes = events.filter((e) => e.type === 'note');
   // 同一拍裡的短音符（八分、十六分）用橫槓連起來
   const beams = new Map();
@@ -1708,11 +1714,11 @@ function drawRhythmTimeline(now) {
     const k = Math.floor(n.start + 1e-6);
     beams.set(k, [...(beams.get(k) ?? []), n]);
   }
+  const lit = (start) => litUpTo !== null && litUpTo >= start;
   const STEM = 34;
   for (const e of events) {
     const x = xOf(e.start);
-    const played = st === 'prompt' && headBeat !== null && headBeat >= e.start;
-    const color = played ? LIT : INK;
+    const color = lit(e.start) ? LIT : INK;
     if (e.type === 'rest') { drawRest(e, x, staffY, 'rgba(255,255,255,0.75)'); continue; }
     drawNotehead(x, staffY, color);
     ctx2d.strokeStyle = color;
@@ -1733,7 +1739,7 @@ function drawRhythmTimeline(now) {
       }
     }
     // 唱名
-    ctx2d.fillStyle = played ? LIT : 'rgba(255,255,255,0.8)';
+    ctx2d.fillStyle = lit(e.start) ? LIT : 'rgba(255,255,255,0.8)';
     ctx2d.font = '600 14px system-ui, sans-serif';
     ctx2d.fillText(e.syllable, x + 2, sylY);
   }
@@ -1741,8 +1747,7 @@ function drawRhythmTimeline(now) {
   ctx2d.lineWidth = 4;
   for (const group of beams.values()) {
     if (group.length < 2) continue;
-    const played = st === 'prompt' && headBeat !== null && headBeat >= group[0].start;
-    ctx2d.strokeStyle = played ? LIT : INK;
+    ctx2d.strokeStyle = lit(group[0].start) ? LIT : INK;
     const xa = xOf(group[0].start) + 7, xb = xOf(group[group.length - 1].start) + 7;
     ctx2d.beginPath();
     ctx2d.moveTo(xa, staffY - STEM); ctx2d.lineTo(xb, staffY - STEM);
@@ -1757,76 +1762,64 @@ function drawRhythmTimeline(now) {
     });
   }
   if (headBeat !== null && headBeat >= 0) {
-    const hx = xOf(Math.min(headBeat, BAR)) - 4;
+    const hx = xOf(Math.min(headBeat, total)) - 4;
     ctx2d.strokeStyle = 'rgba(253, 230, 138, 0.9)';
     ctx2d.lineWidth = 2;
     ctx2d.beginPath();
     ctx2d.moveTo(hx, staffY - STEM - 8); ctx2d.lineTo(hx, tapY + 10);
     ctx2d.stroke();
   }
-  // 你撥的每一下（作答中，或回饋時留著比對）：綠＝對準、橘＝偏掉
-  const taps = st === 'attempt' ? rhythmTaps : st === 'feedback' ? rhythmShownTaps : [];
-  for (const m of tapMarks(q.onsets, taps)) {
-    const b = m.t / q.beatMs;
-    if (b <= BAR) tapDot(xOf(b), tapY, m.ok);
-  }
+  // 你撥的每一下：綠＝對準、橘＝偏掉
+  for (const m of taps) if (m.beat >= -0.25 && m.beat <= total) tapDot(xOf(Math.max(0, m.beat)), tapY, m.ok);
   ctx2d.restore();
+  return { xOf, staffY };
 }
 
-// 跟著拍子撥：譜面往左捲，音符碰到左邊的判定線就撥；你撥的位置也標出來
-const BT_PAST = 400, BT_AHEAD = 2400;
+function drawRhythmTimeline(now) {
+  if (!lesson || exercise?.answerType !== 'rhythm') return;
+  const st = lesson.state;
+  if (st !== 'prompt' && st !== 'attempt' && st !== 'feedback') return;
+  const q = lesson.question, s = answerStringOf('r');
+  if (!q || !s) return;
+  // 放在「再聽一次」與作答弦之間
+  const cardH = Math.max(112, H * 0.15);
+  // 播放線（示範時從示範開始；作答時從你撥的第一下開始），單位換成「拍」
+  const headMs = st === 'prompt' && rhythmPromptStart !== null ? now - rhythmPromptStart
+    : st === 'attempt' && rhythmTaps.length ? now - rhythmTaps[0] : null;
+  const headBeat = headMs === null ? null : headMs / q.beatMs;
+  const taps = st === 'attempt' ? rhythmTaps : st === 'feedback' ? rhythmShownTaps : [];
+  drawRhythmCard({
+    left: s.a.x, right: s.b.x, top: H * 0.385 - cardH / 2, cardH, beats: q.beats, bars: 1, headBeat,
+    litUpTo: st === 'prompt' ? headBeat : null,
+    taps: tapMarks(q.onsets, taps).map((m) => ({ beat: m.t / q.beatMs, ok: m.ok })),
+  });
+}
+
+// 跟著拍子撥：看著兩小節的節奏譜，播放線跟著節拍走，走到音符時撥（學樂器的人看譜練習的方式）。
+// 譜面不捲動：看譜的人眼睛會先往後讀，捲動的譜要一直追著看。播放線之前的音符亮起來，你撥的位置標在下面。
+// 預備拍時在譜的上方顯示 1、2、3、4（跟著節拍聲數）。
 function drawBeatTimeline(now) {
   if (!beatRun || !lesson || (lesson.state !== 'prompt' && lesson.state !== 'attempt')) return;
-  const s = answerStringOf('b');
-  if (!s) return;
-  const x0 = s.a.x, x1 = s.b.x, y = s.a.y + H * 0.17;
-  const hitX = x0 + (x1 - x0) * 0.15;
+  const q = lesson.question, s = answerStringOf('b');
+  if (!q || !s) return;
   const shift = synth.outputLatency * 1000; // 對齊聽到的聲音
-  const xOf = (t) => (t >= now ? hitX + ((t - now) / BT_AHEAD) * (x1 - hitX) : hitX - ((now - t) / BT_PAST) * (hitX - x0));
-  ctx2d.save();
-  // 軌道與判定線
-  ctx2d.strokeStyle = 'rgba(255,255,255,0.25)';
-  ctx2d.lineWidth = 2;
-  ctx2d.beginPath();
-  ctx2d.moveTo(x0, y);
-  ctx2d.lineTo(x1, y);
-  ctx2d.stroke();
-  ctx2d.strokeStyle = '#fde68a';
-  ctx2d.lineWidth = 3;
-  ctx2d.beginPath();
-  ctx2d.moveTo(hitX, y - 22);
-  ctx2d.lineTo(hitX, y + 22);
-  ctx2d.stroke();
-  // 每一拍的刻度（含預備拍）
-  ctx2d.strokeStyle = 'rgba(255,255,255,0.2)';
-  ctx2d.lineWidth = 1;
-  for (let b = 0; b < COUNT_IN_BEATS + PHRASE_BEATS; b++) {
-    const t = beatRun.countStart + b * beatRun.beatMs + shift;
-    if (t < now - BT_PAST || t > now + BT_AHEAD) continue;
-    const x = xOf(t);
-    ctx2d.beginPath();
-    ctx2d.moveTo(x, y - 10);
-    ctx2d.lineTo(x, y + 10);
-    ctx2d.stroke();
+  const headBeat = (now - shift - beatRun.phraseStart) / beatRun.beatMs;
+  // 兩小節比節奏回聲長一倍，卡片比弦寬，十六分音符才不會擠在一起
+  const cardH = Math.max(112, H * 0.15), top = H * 0.385 - cardH / 2;
+  const left = W * 0.15, right = W * 0.85;
+  const taps = beatTaps.map((tap) => {
+    const t = tap - beatOffset;
+    return { beat: (t - beatRun.phraseStart) / beatRun.beatMs, ok: beatRun.targets.some((tt) => Math.abs(tt - t) <= 140) };
+  });
+  drawRhythmCard({ left, right, top, cardH, beats: q.beats, bars: 2, headBeat: headBeat >= 0 ? headBeat : null, litUpTo: headBeat, taps });
+  if (headBeat < 0 && headBeat >= -COUNT_IN_BEATS) {
+    ctx2d.save();
+    ctx2d.fillStyle = '#fde68a';
+    ctx2d.font = '800 40px system-ui, sans-serif';
+    ctx2d.textAlign = 'center';
+    ctx2d.fillText(String(Math.floor(headBeat + COUNT_IN_BEATS) + 1), W / 2, top - 14);
+    ctx2d.restore();
   }
-  // 目標拍：小段聲波＋圓點
-  for (const tt of beatRun.targets) {
-    const t = tt + shift;
-    if (t < now - BT_PAST || t > now + BT_AHEAD) continue;
-    const x = xOf(t);
-    ctx2d.beginPath();
-    ctx2d.arc(x, y, 9, 0, Math.PI * 2);
-    ctx2d.fillStyle = Math.abs(t - now) < 70 ? '#fde68a' : '#c7d2fe';
-    ctx2d.fill();
-  }
-  // 你撥的位置（扣掉校正的延遲；最近的目標拍 140ms 內是綠色）
-  for (const tap of beatTaps) {
-    const t = tap - beatOffset + shift;
-    if (t < now - BT_PAST) continue;
-    const ok = beatRun.targets.some((tt) => Math.abs(tt + shift - t) <= 140);
-    tapDot(xOf(t), y + 18, ok);
-  }
-  ctx2d.restore();
 }
 
 // 目標拍：圓圈往弦的中心縮，縮到弦上的那一刻撥（對齊聽到的聲音：加上音訊輸出延遲）
