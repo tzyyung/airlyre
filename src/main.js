@@ -166,7 +166,7 @@ function updateUi() {
   // 功能選單按鈕（用滑鼠點；手用的「選單」按鈕維持回到選擇模式）
   keysBtn.hidden = !playing() || scn === 'title';
   tempoLabel.hidden = scn !== 'free'; // 節拍只在自由演奏
-  panel.hidden = !playing() || scn === 'free' || scn === 'title';
+  panel.hidden = !playing() || scn === 'free' || scn === 'title' || scn === 'keyTest'; // 按鍵測試的說明在下方的校正框
 }
 
 // ---- 音階、調、音色（記在瀏覽器裡；讀不到或壞掉就用預設值） ----
@@ -1274,7 +1274,7 @@ function pianoKeyRects() {
   return [0, 1, 2, 3].map((i) => ({ x: x0 + i * (w + gap), y: top, w, h }));
 }
 function drawPianoKeys(now) {
-  if (calib.steps !== PIANO_TEST_STEPS) return;
+  if (scene.state !== 'keyTest' || calib.steps !== PIANO_TEST_STEPS) return;
   const s = calib.status(now);
   if (!s || s.phase === 'done') return;
   const tips = [...hands.values()].filter((h) => h.visible).flatMap((h) => FINGERS.map((f) => h.tips[f.name]).filter(Boolean));
@@ -1335,8 +1335,9 @@ const choiceTarget = () => Math.max(100, 0.15 * W);
 const levelById = (id) => LEVELS.find((l) => l.id === id);
 // 從開場（title）開始：已授權鏡頭時自動開鏡頭，用手勢按「開始」
 const scene = new SceneFSM(
-  { menu: MODES.map((m) => m.id), adventure: LEVELS.map((l) => l.id) },
-  (next) => enterScene(next),
+  // keyTest：開發用的按鍵測試（按 G），獨立一個畫面、不出現在選單的弦裡（使用者：「你用另一個模式，你全都放一起了」）
+  { menu: [...MODES.map((m) => m.id), 'keyTest'], adventure: LEVELS.map((l) => l.id) },
+  (next, prev) => enterScene(next, prev),
   'title',
 );
 let menuPick = null;   // 撥了選項弦，等音效播完再切換
@@ -1381,7 +1382,7 @@ function saveProgress() {
 }
 sceneReady = true;
 
-function enterScene(next) {
+function enterScene(next, prev) {
   // 換場景：場景固定的弦（選項、作答、再聽一次）直接移除，玩家拉的弦播消失動畫；結束進行中的動作
   for (const s of [...store.all()]) if (s.pinned) store.remove(s.id);
   clearAll();
@@ -1402,8 +1403,18 @@ function enterScene(next) {
   if (next === 'menu') buildChoices(MODES.map((m) => ({ ...m })), CHOOSE_HINT.menu);
   if (next === 'adventure') buildMap();
   if (isLevel) startLevel(next);
-  // 各場景開放的動作：自由演奏全開；拉弦作答的關卡只能拉弦；其他只能撥弦
-  action.allow = next === 'free' ? { build: true, edit: true, clear: true }
+  // 按鍵測試：畫面上只有 4 個鍵，弦和捏、撥都關掉；離開時停止測試（資料留著）
+  if (next === 'keyTest') {
+    calib.steps = PIANO_TEST_STEPS;
+    calib.prepMs = 4000;
+    calib.recMs = 5000; // 按 4 下需要時間
+    calib.start(performance.now());
+  } else if (prev === 'keyTest' && calib.steps === PIANO_TEST_STEPS) {
+    calib.startT = null;
+  }
+  // 各場景開放的動作：自由演奏全開；拉弦作答的關卡只能拉弦；按鍵測試全關；其他只能撥弦
+  action.allow = next === 'keyTest' ? { build: false, edit: false, clear: false }
+    : next === 'free' ? { build: true, edit: true, clear: true }
     : next === 'menu' || next === 'adventure' ? { build: false, edit: true, clear: false }
       : { build: exercise?.answerType === 'draft', edit: false, clear: false };
   menuBtn.textContent = isLevel ? '地圖' : '選單';
@@ -2472,11 +2483,11 @@ const COMMANDS = [
     calib.recMs = 3000;
     calib.start(performance.now());
   } },
-  { key: 'G', label: () => '按鍵測試（四個鍵）', run: () => {
-    calib.steps = PIANO_TEST_STEPS;
-    calib.prepMs = 4000;
-    calib.recMs = 5000; // 按 4 下需要時間
-    calib.start(performance.now());
+  // 先回到選擇模式，再進按鍵測試畫面（已經在裡面就重新開始）
+  { key: 'G', label: () => '按鍵測試（四個鍵）', available: () => scene.state !== 'title', run: () => {
+    if (scene.state === 'keyTest') { enterScene('keyTest', 'keyTest'); return; }
+    while (scene.state !== 'menu' && scene.send('back'));
+    scene.send('select:keyTest');
   } },
   // 除錯畫面輪流切換 關 → 小熊半透明 → 只有量測線（不畫小熊）
   { key: 'P', label: () => `玩偶量測線：${PUPPET_DEBUG_NAMES[puppetDebug]}`, run: () => {

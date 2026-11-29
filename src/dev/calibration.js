@@ -27,17 +27,22 @@ export const FINGER_TEST_STEPS = [
   { id: 'fistTest', text: '雙手握拳', pose: { emoji: '270a' } },
 ];
 
-// 按鍵測試（按 G）：畫面上畫 4 個鍵，用右手四根手指按（使用者提議：先畫鍵、他來按、收資料）。
+// 按鍵測試（按 G）：畫面上畫 4 個鍵，用一隻手的四根手指按（使用者提議：先畫鍵、他來按、收資料；先用左手）。
 // 收資料用來決定「哪一根手指按下去」要怎麼判斷；還沒有判斷規則，鍵只在指尖進到鍵裡時亮起來。
-// key：要按的鍵（0–3，由左到右，畫面是鏡像，右手的食指在最左邊）；'all' 是輪流按；null 是放著不按（對照組）
-export const PIANO_TEST_STEPS = [
-  { id: 'pianoHover', text: '右手放在鍵的上方，不要按', key: null },
-  { id: 'pianoIndex', text: '右手食指按第 1 個鍵，按 4 下', key: 0 },
-  { id: 'pianoMiddle', text: '右手中指按第 2 個鍵，按 4 下', key: 1 },
-  { id: 'pianoRing', text: '右手無名指按第 3 個鍵，按 4 下', key: 2 },
-  { id: 'pianoPinky', text: '右手小指按第 4 個鍵，按 4 下', key: 3 },
-  { id: 'pianoSeq', text: '右手四根手指輪流按 1、2、3、4', key: 'all' },
-];
+// key：要按的鍵（0–3，由左到右）；'all' 是輪流按；null 是放著不按（對照組）。
+// 畫面是鏡像：左手從左到右是小指 → 食指，右手是食指 → 小指
+export function pianoTestSteps(hand = 'left') {
+  const name = hand === 'left' ? '左手' : '右手';
+  const keyOf = (i) => (hand === 'left' ? 3 - i : i); // i：0 食指 … 3 小指
+  const fingers = [['Index', '食指'], ['Middle', '中指'], ['Ring', '無名指'], ['Pinky', '小指']];
+  const p = hand === 'left' ? 'pianoL' : 'pianoR';
+  return [
+    { id: `${p}Hover`, text: `${name}放在鍵的上方，不要按`, key: null },
+    ...fingers.map(([id, zh], i) => ({ id: `${p}${id}`, text: `${name}${zh}按第 ${keyOf(i) + 1} 個鍵，按 4 下`, key: keyOf(i) })),
+    { id: `${p}Seq`, text: `${name}四根手指輪流按 1、2、3、4（${hand === 'left' ? '小指到食指' : '食指到小指'}）`, key: 'all' },
+  ];
+}
+export const PIANO_TEST_STEPS = pianoTestSteps('left');
 
 export class Calibration {
   // 準備 4 秒、記錄 2 秒：使用者回報記錄太長、換下一個姿勢太快
