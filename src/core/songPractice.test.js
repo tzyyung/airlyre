@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { SongPractice } from './songPractice.js';
 import { TWO_TIGERS, songNotes } from './songs.js';
-import { pianoKeyboardNotes, keyUnderX, keyUnderTip, degreeMidi, homeOfKey, FINGER_NAMES } from './piano.js';
+import { pianoKeyboardNotes, keyUnderX, keyUnderTip, degreeMidi, homeOfKey, FINGER_NAMES, crossesKey } from './piano.js';
 import { noteName } from './pitch.js';
 import { SCALES } from './settings.js';
 
@@ -31,6 +31,17 @@ describe('連續的鍵盤：低 Sol 到 La 共 9 個鍵', () => {
     expect(keyUnderTip({ x: 130, y: 525 }, rects)).toBe(0); // 鍵底下方一點（0.25 鍵高）
     expect(keyUnderTip({ x: 130, y: 300 }, rects)).toBe(-1); // 鍵盤上方
     expect(keyUnderTip({ x: 130, y: 600 }, rects)).toBe(-1); // 鍵盤下方
+  });
+});
+
+describe('crossesKey：指尖由上往下穿過鍵的中線就算經過那個鍵', () => {
+  const r = { x: 100, y: 400, w: 80, h: 100 }; // 中線 y = 450
+  it('由上往下穿過、在鍵的左右範圍內才算', () => {
+    expect(crossesKey({ x: 140, y: 430 }, { x: 140, y: 470 }, r)).toBe(true);
+    expect(crossesKey({ x: 140, y: 470 }, { x: 140, y: 430 }, r)).toBe(false); // 往上
+    expect(crossesKey({ x: 140, y: 420 }, { x: 140, y: 440 }, r)).toBe(false); // 沒穿過
+    expect(crossesKey({ x: 60, y: 430 }, { x: 60, y: 470 }, r)).toBe(false); // 在鍵外
+    expect(crossesKey(null, { x: 140, y: 470 }, r)).toBe(false); // 沒有上一幀
   });
 });
 

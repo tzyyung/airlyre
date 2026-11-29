@@ -52,3 +52,15 @@ export const HAND_NAMES = { L: '左手', R: '右手' };
 // 起始位置（初學的五指位置）：右手拇指放 Do，其他手指依序往右；低音 Sol 用左手拇指。key 是第幾級
 export const HOME_POSITION = { [-3]: { hand: 'L', finger: 1 }, 0: { hand: 'R', finger: 1 }, 1: { hand: 'R', finger: 2 }, 2: { hand: 'R', finger: 3 }, 3: { hand: 'R', finger: 4 }, 4: { hand: 'R', finger: 5 } };
 export const homeOfKey = (i) => HOME_POSITION[PIANO_DEGREES[i]] ?? null;
+
+// 指尖由上往下穿過鍵的中線（使用者：「用中指時，只測中指，以及中指有通過中指的按鍵就行」）：
+// 照譜練習時，譜上要的那根手指只要經過要按的那個鍵就算，不一定要按到「往下多深」的門檻。
+// prev → now 是這根指尖相鄰兩幀的位置；穿過的那一點要在鍵的左右範圍內
+export function crossesKey(prev, now, r, frac = 0.5) {
+  if (!prev) return false;
+  const line = r.y + frac * r.h;
+  if (!(prev.y < line && now.y >= line)) return false;
+  const u = (line - prev.y) / (now.y - prev.y);
+  const x = prev.x + u * (now.x - prev.x);
+  return x >= r.x && x < r.x + r.w;
+}

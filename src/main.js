@@ -2,7 +2,7 @@ import './style.css';
 import { PointFilter } from './core/oneEuro.js';
 import { distance, segmentIntersection } from './core/geometry.js';
 import { lengthToFrequency, quantizeToScale, noteName, midiToFreq, usesFlats, pitchClassName } from './core/pitch.js';
-import { pianoKeyboardNotes, keyUnderTip, PIANO_DEGREES, FINGER_NAMES, FINGER_SHORT, HAND_NAMES, homeOfKey } from './core/piano.js';
+import { pianoKeyboardNotes, keyUnderTip, crossesKey, PIANO_DEGREES, FINGER_NAMES, FINGER_SHORT, HAND_NAMES, homeOfKey } from './core/piano.js';
 import { TWO_TIGERS } from './core/songs.js';
 import { SongPractice } from './core/songPractice.js';
 import { keySignature, staffStep, stemUp, ledgerSteps, SHARP_STEPS, FLAT_STEPS } from './core/staff.js';
@@ -1323,12 +1323,25 @@ function updateKeyPress(key, h, now) {
     const palm = Math.hypot(h.lm[9].x - h.lm[0].x, h.lm[9].y - h.lm[0].y);
     if (palm < rects[0].w * 1.4) return;
   }
+  const hits = [];
   for (const f of pressed) {
     // 往下量超過一個手掌長是關鍵點在亂跳（那隻假手出現過 1.5–3.6），不是按鍵；實測真的按鍵最大 0.55
     if (depth[f] > 1) continue;
     // 按鍵測試照提示的那隻手對應；空中鋼琴看按下去的那根指尖按在哪個鍵上（照真的鋼琴，可以換指；上下也要在鍵上）
     const k = rects ? keyUnderTip(h.lm[det.tips[f].tip], rects) : pianoKeyOf(PIANO_HAND, f, { thumb: PIANO_THUMB });
-    if (k < 0) continue; // 指尖不在鍵上
+    if (k >= 0) hits.push({ f, k }); // 指尖不在鍵上就不算
+  }
+  // 照譜練習：譜上要的那根手指經過要按的鍵（指尖由上往下穿過鍵的中線）也算按到
+  // （使用者：「用中指時，只測中指，以及中指有通過中指的按鍵就行」）。只對要按的那個鍵有效：
+  // 移手時穿過別的鍵不算按錯。上一幀太久以前（中間手被擋掉）就不接起來，免得跨很遠的兩點連成一條線
+  if (want && rects) {
+    const f = want.finger - 1;
+    const tip = h.lm[det.tips[f].tip];
+    const prev = h.wantTip && h.wantTip.f === f && now - h.wantTip.t < 150 ? h.wantTip : null;
+    h.wantTip = { x: tip.x, y: tip.y, f, t: now };
+    if (!hits.some((x) => x.f === f) && crossesKey(prev, tip, rects[practice.target])) hits.push({ f, k: practice.target, crossed: true });
+  }
+  for (const { f, k } of hits) {
     keyFlash[k] = now;
     if (scene.state === 'piano') {
       playPianoKey(k, depth[f]);
