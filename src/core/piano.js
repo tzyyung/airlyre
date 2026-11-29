@@ -33,3 +33,13 @@ export const pianoKeyboardNotes = (steps, root) => PIANO_DEGREES.map((k) => degr
 export function keyUnderX(x, rects) {
   return rects.findIndex((r) => x >= r.x && x < r.x + r.w);
 }
+
+// 指尖按在哪個鍵上：左右要在鍵上，上下要在鍵頂往上 margin 個鍵高到鍵底往下 margin 個鍵高之間。
+// 只看左右的話，手在鍵盤上方或下方也能彈（使用者：「手沒在鍵盤上也可以彈？」）。
+// 實測（recordings/piano-right5.json，當時不管上下）：按下去那一刻指尖在鍵頂上方 0.7 到鍵底下方 0.65 個鍵高，中位在鍵底附近
+export function keyUnderTip(p, rects, { margin = 0.3 } = {}) {
+  const k = keyUnderX(p.x, rects);
+  if (k < 0) return -1;
+  const r = rects[k];
+  return p.y >= r.y - margin * r.h && p.y <= r.y + (1 + margin) * r.h ? k : -1;
+}

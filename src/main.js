@@ -2,7 +2,7 @@ import './style.css';
 import { PointFilter } from './core/oneEuro.js';
 import { distance, segmentIntersection } from './core/geometry.js';
 import { lengthToFrequency, quantizeToScale, noteName, midiToFreq, usesFlats, pitchClassName } from './core/pitch.js';
-import { pianoKeyboardNotes, keyUnderX, PIANO_DEGREES } from './core/piano.js';
+import { pianoKeyboardNotes, keyUnderTip, PIANO_DEGREES } from './core/piano.js';
 import { TWO_TIGERS } from './core/songs.js';
 import { SongPractice } from './core/songPractice.js';
 import { keySignature, staffStep, stemUp, ledgerSteps, SHARP_STEPS, FLAT_STEPS } from './core/staff.js';
@@ -1323,9 +1323,9 @@ function updateKeyPress(key, h, now) {
   for (const f of pressed) {
     // 往下量超過一個手掌長是關鍵點在亂跳（那隻假手出現過 1.5–3.6），不是按鍵；實測真的按鍵最大 0.55
     if (depth[f] > 1) continue;
-    // 按鍵測試照提示的那隻手對應；空中鋼琴看按下去的那根指尖在哪個鍵的正上方（照真的鋼琴，可以換指）
-    const k = rects ? keyUnderX(h.lm[det.tips[f].tip].x, rects) : pianoKeyOf(PIANO_HAND, f, { thumb: PIANO_THUMB });
-    if (k < 0) continue; // 指尖不在任何鍵上
+    // 按鍵測試照提示的那隻手對應；空中鋼琴看按下去的那根指尖按在哪個鍵上（照真的鋼琴，可以換指；上下也要在鍵上）
+    const k = rects ? keyUnderTip(h.lm[det.tips[f].tip], rects) : pianoKeyOf(PIANO_HAND, f, { thumb: PIANO_THUMB });
+    if (k < 0) continue; // 指尖不在鍵上
     keyFlash[k] = now;
     if (scene.state === 'piano') {
       playPianoKey(k, depth[f]);
@@ -1646,7 +1646,7 @@ function enterScene(next, prev) {
     practiceRestartAt = null;
     panelTitle.textContent = '空中鋼琴';
     panelMsg.textContent = TWO_TIGERS.name;
-    panelSub.textContent = '右手拇指放在 Do，照著變色的鍵和上面的數字（第幾指）往下按';
+    panelSub.textContent = '右手拇指放在 Do 鍵上，照著變色的鍵和上面的數字（第幾指）往下按';
   }
   // 各場景開放的動作：自由演奏全開；拉弦作答的關卡只能拉弦；按鍵測試、空中鋼琴全關；其他只能撥弦
   action.allow = next === 'keyTest' || next === 'piano' ? { build: false, edit: false, clear: false }

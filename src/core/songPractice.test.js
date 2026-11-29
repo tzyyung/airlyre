@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { SongPractice } from './songPractice.js';
 import { TWO_TIGERS, songNotes } from './songs.js';
-import { pianoKeyboardNotes, keyUnderX, degreeMidi } from './piano.js';
+import { pianoKeyboardNotes, keyUnderX, keyUnderTip, degreeMidi } from './piano.js';
 import { noteName } from './pitch.js';
 import { SCALES } from './settings.js';
 
@@ -23,6 +23,14 @@ describe('連續的鍵盤：低 Sol 到 La 共 9 個鍵', () => {
     expect(keyUnderX(250, rects)).toBe(1);
     expect(keyUnderX(90, rects)).toBe(-1);
     expect(keyUnderX(178, rects)).toBe(-1); // 鍵和鍵之間的縫
+  });
+  it('指尖要在鍵上（上下也要）：手在鍵盤上方或下方不算（使用者：手沒在鍵盤上也可以彈？）', () => {
+    const rects = [0, 1, 2].map((i) => ({ x: 100 + i * 80, y: 400, w: 76, h: 100 }));
+    expect(keyUnderTip({ x: 130, y: 450 }, rects)).toBe(0); // 鍵的中間
+    expect(keyUnderTip({ x: 130, y: 380 }, rects)).toBe(0); // 鍵頂上方一點（0.2 鍵高）
+    expect(keyUnderTip({ x: 130, y: 525 }, rects)).toBe(0); // 鍵底下方一點（0.25 鍵高）
+    expect(keyUnderTip({ x: 130, y: 300 }, rects)).toBe(-1); // 鍵盤上方
+    expect(keyUnderTip({ x: 130, y: 600 }, rects)).toBe(-1); // 鍵盤下方
   });
 });
 
