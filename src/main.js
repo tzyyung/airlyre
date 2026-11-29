@@ -9,6 +9,7 @@ import { Plucker } from './core/plucker.js';
 import { FINGERS, fingerRatio, fingerRatio3D, FINGER_3D, relativeTipSpeed, FLICK_SPEED } from './core/fingers.js';
 import { pickTarget, applyDrag, isOffscreen } from './core/editor.js';
 import { coverMapper } from './core/viewport.js';
+import { findHeads } from './core/maskHeads.js';
 import { pluckVisuals } from './core/fx.js';
 import { isFist, fistMetrics } from './core/gesture.js';
 import { IncidentLog, isUnexpectedMiss, isDroppedHold } from './core/incidents.js';
@@ -203,6 +204,7 @@ controls.addEventListener('change', () => {
   stopBeat(); // 換節拍：從頭開始（循環也清掉，速度不同無法沿用）
   if (needsBody()) vision.initBody().catch((err) => console.error('body tracker init failed', err));
   puppetSmoothers.clear(); // 切換畫面模式時，玩偶頭不要從舊位置滑過來
+  dogSmoothers.clear();
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   } catch {
@@ -603,6 +605,7 @@ function handleHands(detected, now) {
     if (!hands.has(key)) hands.set(key, newHand());
     const h = hands.get(key);
     h.lm = lm;
+    h.raw = rawOf.get(key); // 鏡頭畫面的 0–1（找沒偵測到臉的人的頭時，要從人像遮罩扣掉手）
     h.visible = true;
     h.signals ??= {};
     const { out, cut, nearEdge, atEdge, ratio } = handReading({ raw: rawOf.get(key), lm, memo: h.signals, t: now });
@@ -824,6 +827,50 @@ function drawPuppetHead() {
   });
   // 這一幀沒有對應的臉：拿掉，下次出現時重新開始平滑
   for (const k of [...puppetSmoothers.keys()]) if (!keys.includes(k)) puppetSmoothers.delete(k);
+  drawDogHeads(map, keep.map((i) => all[i]));
+}
+
+// 沒偵測到臉的人：從人像輪廓找頭，畫小狗頭（見 core/maskHeads.js；使用者說小狗頭也行）
+const dogSmoothers = new Map();
+let nextDogId = 1;
+let dogHeadsCache = { t: -Infinity, heads: [] };
+window.__dogs = () => ({ ...dogHeadsCache, drawn: dogSmoothers.size }); // 除錯：這一刻找到幾個沒偵測到臉的頭
+function drawDogHeads(map, keptFaces) {
+  if (!body.hasMask) return;
+  const nowMs = performance.now();
+  // 遮罩每隔幾幀才更新，不用每幀重算
+  if (nowMs - dogHeadsCache.t > 100) {
+    const c = body.maskCanvas, w = c.width, h = c.height;
+    const d = c.getContext('2d').getImageData(0, 0, w, h).data;
+    const on = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) on[i] = d[i * 4 + 3] > 128 ? 1 : 0;
+    const faces = keptFaces.map((lm) => ({ x: lm.reduce((a, p) => a + p.x, 0) / lm.length, y: lm.reduce((a, p) => a + p.y, 0) / lm.length }));
+    // 追蹤得到的手（往外擴 30%）先扣掉：手舉過頭時，頭才不會被找到手上
+    const exclude = [...hands.values()].filter((hd) => hd.visible && hd.raw).map((hd) => {
+      const xs = hd.raw.map((p) => p.x), ys = hd.raw.map((p) => p.y);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const px = (x1 - x0) * 0.3, py = (y1 - y0) * 0.3;
+      return { x0: x0 - px, x1: x1 + px, y0: y0 - py, y1: y1 + py };
+    });
+    dogHeadsCache = { t: nowMs, heads: findHeads(on, w, h, { faces, exclude }) };
+  }
+  const poses = dogHeadsCache.heads.map((hd) => {
+    const c = map(hd.x, hd.y);
+    const a = map(hd.x - hd.width / 2, hd.y), b = map(hd.x + hd.width / 2, hd.y);
+    // 輪廓的頭寬含頭髮；放大一點才蓋得住兩側
+    return { cx: c.x, cy: c.y, r: 0.75 * Math.hypot(b.x - a.x, b.y - a.y) * PUPPET_SIZES[settings.puppetSize].scale, angle: 0 };
+  });
+  const prev = new Map([...dogSmoothers].map(([k, v]) => [k, v.center]));
+  const keys = assignHands(prev, poses.map((p) => ({ x: p.cx, y: p.cy })), 0.3 * W, () => `d${nextDogId++}`);
+  const t = nowMs / 1000;
+  keys.forEach((k, i) => {
+    const entry = dogSmoothers.get(k) ?? { smoother: new PoseSmoother() };
+    const pose = entry.smoother.update(poses[i], t);
+    entry.center = { x: pose.cx, y: pose.cy };
+    dogSmoothers.set(k, entry);
+    drawDog(pose);
+  });
+  for (const k of [...dogSmoothers.keys()]) if (!keys.includes(k)) dogSmoothers.delete(k);
 }
 
 function drawBackground() {
@@ -946,6 +993,37 @@ function drawPuppet({ cx, cy, r, angle }) {
   }
   ctx2d.beginPath();
   ctx2d.arc(0, 0.32 * r, 0.12 * r, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx2d.strokeStyle = '#3b2a20';
+  ctx2d.lineWidth = Math.max(2, 0.03 * r);
+  ctx2d.stroke();
+  ctx2d.restore();
+}
+
+// 玩偶頭：小狗（沒偵測到臉的人）。垂耳、淺色口鼻、黑鼻子，和小熊一樣只用一個比例縮放
+function drawDog({ cx, cy, r, angle }) {
+  const ellipse = (x, y, rx, ry, color, rot = 0) => {
+    ctx2d.beginPath();
+    ctx2d.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
+    ctx2d.fillStyle = color;
+    ctx2d.fill();
+  };
+  ctx2d.save();
+  ctx2d.translate(cx, cy);
+  ctx2d.rotate(angle);
+  for (const sx of [-1, 1]) ellipse(sx * 0.82 * r, 0.05 * r, 0.26 * r, 0.55 * r, '#7c4a2d', sx * 0.25); // 垂下來的耳朵
+  ellipse(0, 0, r, r, '#e9c79a');
+  ellipse(0.3 * r, -0.35 * r, 0.3 * r, 0.26 * r, '#c99a6b'); // 一邊眼睛的斑
+  ellipse(0, 0.32 * r, 0.46 * r, 0.34 * r, '#fbf1e1');
+  ellipse(0, 0.16 * r, 0.15 * r, 0.1 * r, '#2b1d14');
+  for (const sx of [-1, 1]) {
+    ellipse(sx * 0.32 * r, -0.18 * r, 0.085 * r, 0.085 * r, '#2b1d14');
+    ellipse(sx * 0.32 * r + 0.03 * r, -0.21 * r, 0.03 * r, 0.03 * r, '#ffffff');
+  }
+  ellipse(0, 0.52 * r, 0.09 * r, 0.11 * r, '#f472b6'); // 舌頭
+  ctx2d.beginPath();
+  ctx2d.moveTo(-0.14 * r, 0.36 * r);
+  ctx2d.quadraticCurveTo(0, 0.46 * r, 0, 0.26 * r);
+  ctx2d.quadraticCurveTo(0, 0.46 * r, 0.14 * r, 0.36 * r);
   ctx2d.strokeStyle = '#3b2a20';
   ctx2d.lineWidth = Math.max(2, 0.03 * r);
   ctx2d.stroke();
