@@ -1,7 +1,8 @@
 import './style.css';
 import { PointFilter } from './core/oneEuro.js';
 import { distance, segmentIntersection } from './core/geometry.js';
-import { lengthToFrequency, quantizeToScale, noteName } from './core/pitch.js';
+import { lengthToFrequency, quantizeToScale, noteName, midiToFreq } from './core/pitch.js';
+import { pianoNotes, keyOfFinger } from './core/piano.js';
 import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency, PUPPET_SIZES, TEMPOS } from './core/settings.js';
 import { pinchPoint, showsGrabHint } from './core/pinch.js';
 import { handReading } from './core/handSignals.js';
@@ -162,7 +163,7 @@ function updateUi() {
   titleHint.hidden = !(app.state === 'camera' && scn === 'title');
   clearBtn.hidden = !playing() || scn !== 'free';
   // 設定列：自由演奏與選擇模式都顯示（一開始就能換畫面模式）；音感冒險裡不顯示，關卡進行中換音階會影響答題
-  controls.hidden = !playing() || (scn !== 'free' && scn !== 'menu');
+  controls.hidden = !playing() || (scn !== 'free' && scn !== 'menu' && scn !== 'piano'); // 空中鋼琴也能換音階、調、音色
   menuBtn.hidden = !playing() || scn === 'menu' || scn === 'title';
   // 功能選單按鈕（用滑鼠點；手用的「選單」按鈕維持回到選擇模式）
   keysBtn.hidden = !playing() || scn === 'title';
@@ -605,7 +606,7 @@ function handleHands(detected, now) {
     const h = hands.get(key);
     h.lm = lm;
     h.visible = true;
-    if (scene.state === 'keyTest') updateKeyPress(key, h, now);
+    if (scene.state === 'keyTest' || scene.state === 'piano') updateKeyPress(key, h, now);
     h.signals ??= {};
     const { out, cut, nearEdge, atEdge, ratio } = handReading({ raw: rawOf.get(key), lm, memo: h.signals, t: now });
     // 有點出界：握拳無法判定，沿用上一幀（只凍結這個訊號；當成「沒握拳」會誤結束清空）
@@ -1283,16 +1284,33 @@ window.__keyPresses = [];
 function updateKeyPress(key, h, now) {
   h.keyPress ??= new KeyPressDetector();
   const { pressed, depth } = h.keyPress.update(now, h.lm);
+  // 按鍵測試照提示的那隻手對應；空中鋼琴照指根左右順序（左右手都能彈）
+  const keyOf = scene.state === 'piano' ? keyOfFinger(h.lm) : null;
   for (const f of pressed) {
-    const k = pianoKeyOf(PIANO_HAND, f);
+    const k = keyOf ? keyOf[f] : pianoKeyOf(PIANO_HAND, f);
     keyFlash[k] = now;
+    if (scene.state === 'piano') playPianoKey(k, depth[f]);
     window.__keyPresses.push({ t: Math.round(now), hand: key, finger: f, key: k, step: calib.status(now)?.step?.id ?? null, depth: depth.map((d) => +d.toFixed(2)) });
   }
 }
+// 空中鋼琴：4 個鍵的音照設定的音階與調；按得越深越大聲
+const currentPianoNotes = () => pianoNotes(SCALES[settings.scale].steps, settings.root);
+function playPianoKey(k, depth) {
+  const midi = currentPianoNotes()[k];
+  const r = pianoKeyRects()[k];
+  const velocity = Math.min(1, 0.45 + depth * 1.5);
+  synth.pluck({ freq: midiToFreq(midi), velocity, brightness: 0.6, pan: (r.x + r.w / 2) / W * 1.6 - 0.8, timbre: settings.timbre });
+  lastInteractT = performance.now();
+}
 function drawPianoKeys(now) {
-  if (scene.state !== 'keyTest' || calib.steps !== PIANO_TEST_STEPS) return;
-  const s = calib.status(now);
-  if (!s || s.phase === 'done') return;
+  const piano = scene.state === 'piano';
+  let s = null;
+  if (!piano) {
+    if (scene.state !== 'keyTest' || calib.steps !== PIANO_TEST_STEPS) return;
+    s = calib.status(now);
+    if (!s || s.phase === 'done') return;
+  }
+  const notes = piano ? currentPianoNotes() : null;
   ctx2d.save();
   pianoKeyRects().forEach((r, i) => {
     const lit = now - keyFlash[i] < KEY_FLASH_MS;
@@ -1300,7 +1318,7 @@ function drawPianoKeys(now) {
     ctx2d.roundRect(r.x, r.y, r.w, r.h, 8);
     ctx2d.fillStyle = lit ? '#fde68a' : 'rgba(255, 255, 255, 0.85)';
     ctx2d.fill();
-    if (s.step.key === i || s.step.key === 'all') {
+    if (s && (s.step.key === i || s.step.key === 'all')) {
       ctx2d.lineWidth = 4;
       ctx2d.strokeStyle = '#7dd3fc';
       ctx2d.stroke();
@@ -1308,7 +1326,7 @@ function drawPianoKeys(now) {
     ctx2d.fillStyle = '#0b0d12';
     ctx2d.font = '700 20px system-ui, sans-serif';
     ctx2d.textAlign = 'center';
-    ctx2d.fillText(String(i + 1), r.x + r.w / 2, r.y + r.h - 14);
+    ctx2d.fillText(piano ? noteName(notes[i]) : String(i + 1), r.x + r.w / 2, r.y + r.h - 14);
   });
   ctx2d.restore();
 }
@@ -1340,6 +1358,7 @@ function drawCalibration(now) {
 const MODES = [
   { id: 'free', label: '自由演奏' },
   { id: 'adventure', label: '音感冒險' },
+  { id: 'piano', label: '空中鋼琴' },
 ];
 const EXERCISES = { hideSeek, higherLower, pitchMatch, detective, rhythmEcho, beatTap };
 // 主要訊息只講「現在要做什麼」，怎麼做放在下面一行小字
@@ -1427,8 +1446,13 @@ function enterScene(next, prev) {
   } else if (prev === 'keyTest' && calib.steps === PIANO_TEST_STEPS) {
     calib.startT = null;
   }
-  // 各場景開放的動作：自由演奏全開；拉弦作答的關卡只能拉弦；按鍵測試全關；其他只能撥弦
-  action.allow = next === 'keyTest' ? { build: false, edit: false, clear: false }
+  if (next === 'piano') {
+    panelTitle.textContent = '';
+    panelMsg.textContent = '空中鋼琴';
+    panelSub.textContent = '四根手指放在鍵的上方，一根一根往下按';
+  }
+  // 各場景開放的動作：自由演奏全開；拉弦作答的關卡只能拉弦；按鍵測試、空中鋼琴全關；其他只能撥弦
+  action.allow = next === 'keyTest' || next === 'piano' ? { build: false, edit: false, clear: false }
     : next === 'free' ? { build: true, edit: true, clear: true }
     : next === 'menu' || next === 'adventure' ? { build: false, edit: true, clear: false }
       : { build: exercise?.answerType === 'draft', edit: false, clear: false };

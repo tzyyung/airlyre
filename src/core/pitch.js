@@ -9,7 +9,7 @@ export const PENTATONIC_MAJOR = [0, 2, 4, 7, 9];
 export const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 
 const freqToMidi = (f) => 69 + 12 * Math.log2(f / 440);
-const midiToFreq = (m) => 440 * 2 ** ((m - 69) / 12);
+export const midiToFreq = (m) => 440 * 2 ** ((m - 69) / 12);
 
 // 量化到音階（以 C 為主音），回傳最近的音
 export function quantizeToScale(freq, scale, root = 0) {
