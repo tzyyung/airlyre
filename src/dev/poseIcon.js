@@ -11,7 +11,8 @@ const W = SIZE * 2 + GAP;
 const H = 124;
 const TOP = (H - SIZE) / 2;
 
-export const emojiUrl = (code) => `/emoji/emoji_u${code}.svg`;
+// 跟著網站的子路徑走：放在 GitHub Pages（/airlyre/）時，寫死 /emoji/ 會找不到檔案
+export const emojiUrl = (code) => `${import.meta.env.BASE_URL}emoji/emoji_u${code}.svg`;
 
 function marks(mark) {
   const line = (x1, y1, x2, y2) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${MARK}" stroke-width="3.5" stroke-linecap="round"/>`;

@@ -1,0 +1,45 @@
+# 推到 main 時：跑測試、建置，發佈到 GitHub Pages（https://tzyyung.github.io/airlyre/）。
+# 網址是 https，手機或別台電腦打開就能用鏡頭（瀏覽器只允許 localhost 或 https 使用鏡頭）。
+# 版本照 2026-11 各 action 的最新版（checkout v7、setup-node v7、configure-pages v6、upload-pages-artifact v5、deploy-pages v5）
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
