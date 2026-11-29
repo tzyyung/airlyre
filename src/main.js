@@ -25,7 +25,7 @@ import { gauge, lineWidthFor, brightnessFactor, sustainFactor } from './core/str
 import { quantize, clicksBetween, slotSec, LoopRecorder, SLOTS_PER_BEAT, SLOTS_PER_BAR } from './core/beat.js';
 import { fitPuppet, FACE_POINTS } from './core/puppetFit.js';
 import { FaceLandmarker } from '@mediapipe/tasks-vision';
-import { Calibration, PINCH_TEST_STEPS } from './dev/calibration.js';
+import { Calibration, PINCH_TEST_STEPS, FINGER_TEST_STEPS } from './dev/calibration.js';
 import { poseSvg } from './dev/poseIcon.js';
 import { SceneFSM } from './core/fsm/sceneFsm.js';
 import { LessonFSM } from './core/fsm/lessonFsm.js';
@@ -2369,6 +2369,12 @@ const COMMANDS = [
     calib.steps = PINCH_TEST_STEPS;
     calib.prepMs = 4000;
     calib.recMs = 4000; // 動一動其他手指需要時間
+    calib.start(performance.now());
+  } },
+  { key: 'F', label: () => '手指方向測試', run: () => {
+    calib.steps = FINGER_TEST_STEPS;
+    calib.prepMs = 4000;
+    calib.recMs = 3000;
     calib.start(performance.now());
   } },
   // 除錯畫面輪流切換 關 → 小熊半透明 → 只有量測線（不畫小熊）

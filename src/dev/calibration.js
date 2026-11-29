@@ -18,6 +18,15 @@ export const PINCH_TEST_STEPS = [
   { id: 'pinchWiggle', text: '雙手捏住，另外三根手指動一動，不要放開', pose: { emoji: '1f44c', mark: 'wiggle' } },
 ];
 
+// 手指方向測試（按 F）：食指伸直對著鏡頭時，2D 比例會跟彎起來一樣小（使用者回報：伸食指對著鏡頭就判成沒伸直）。
+// 錄 2D 與 3D 的數據，比較哪一種能把「指向鏡頭的伸直食指」和「握拳」分開
+export const FINGER_TEST_STEPS = [
+  { id: 'pointCamera', text: '食指伸直，指向鏡頭', pose: { emoji: '1faf5' } },
+  { id: 'pointUp', text: '食指伸直，朝上', pose: { emoji: '261d' } },
+  { id: 'pointCameraSwipe', text: '食指伸直指向鏡頭，左右快速劃過', pose: { emoji: '1faf5', mark: 'wiggle' } },
+  { id: 'fistTest', text: '雙手握拳', pose: { emoji: '270a' } },
+];
+
 export class Calibration {
   // 準備 4 秒、記錄 2 秒：使用者回報記錄太長、換下一個姿勢太快
   constructor({ steps = CALIBRATION_STEPS, prepMs = 4000, recMs = 2000 } = {}) {

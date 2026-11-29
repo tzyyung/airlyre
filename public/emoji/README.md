@@ -11,3 +11,5 @@
 | emoji_u1f90f.svg | 🤏 | 捏住、其他三指收起 |
 | emoji_u1f590.svg | 🖐 | 張開 |
 | emoji_u1f44c.svg | 👌 | 捏住不動、捏住其他手指動一動 |
+| emoji_u1faf5.svg | 🫵 | 食指伸直指向鏡頭（手指方向測試） |
+| emoji_u261d.svg | ☝ | 食指伸直朝上（手指方向測試） |

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { poseSvg } from './poseIcon.js';
 import { describe, it, expect } from 'vitest';
-import { Calibration, CALIBRATION_STEPS, PINCH_TEST_STEPS } from './calibration.js';
+import { Calibration, CALIBRATION_STEPS, PINCH_TEST_STEPS, FINGER_TEST_STEPS } from './calibration.js';
 
 describe('Calibration', () => {
   const steps = [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }];
@@ -37,7 +37,7 @@ describe('Calibration', () => {
 
 describe('校正手勢的示意圖（使用者要求：換姿勢前先畫出來）', () => {
   it('每個校正步驟都附姿勢描述，而且畫得出圖', () => {
-    for (const step of [...CALIBRATION_STEPS, ...PINCH_TEST_STEPS]) {
+    for (const step of [...CALIBRATION_STEPS, ...PINCH_TEST_STEPS, ...FINGER_TEST_STEPS]) {
       expect(step.pose, step.id).toBeTruthy();
       expect(poseSvg(step.pose), step.id).toMatch(/^<svg[\s\S]*<\/svg>$/);
       // 提示都是「雙手…」：要畫兩隻手（使用者要求）
