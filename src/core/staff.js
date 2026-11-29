@@ -36,9 +36,4 @@ export function ledgerSteps(step) {
   for (let s = 10; s <= step; s += 2) out.push(s);
   return out;
 }
-
-// 鋼琴指法（1 拇指、2 食指、3 中指、4 無名指、5 小指）：8 個鍵的配置是
-// 左手 低Sol Do Re Mi = 5 4 3 2，右手 Fa Sol La 高Do = 2 3 4 5
-export const KEY_FINGERING = [5, 4, 3, 2, 2, 3, 4, 5];
-export const keyHand = (key) => (key < 4 ? 'left' : 'right');
 export { LETTERS };

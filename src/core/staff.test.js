@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { keySignature, staffStep, stemUp, ledgerSteps, KEY_FINGERING, keyHand } from './staff.js';
+import { keySignature, staffStep, stemUp, ledgerSteps } from './staff.js';
 import { usesFlats } from './pitch.js';
 
 const sig = (root) => keySignature(root, usesFlats('major', root));
@@ -37,13 +37,5 @@ describe('音符在高音譜號上的位置（0 = 第一線 E4）', () => {
     expect(ledgerSteps(-4)).toEqual([-2, -4]);
     expect(ledgerSteps(5)).toEqual([]);
     expect(ledgerSteps(10)).toEqual([10]);
-  });
-});
-
-describe('指法：左手 低Sol Do Re Mi = 5 4 3 2，右手 Fa Sol La 高Do = 2 3 4 5', () => {
-  it('鍵和手', () => {
-    expect(KEY_FINGERING).toEqual([5, 4, 3, 2, 2, 3, 4, 5]);
-    expect(keyHand(1)).toBe('left');
-    expect(keyHand(4)).toBe('right');
   });
 });

@@ -17,23 +17,19 @@ export function keyOfFinger(lm) {
   return keys;
 }
 
-// ---- 兩隻手 8 個鍵（使用者選的，為了彈完整首《兩隻老虎》）----
-// 每個鍵是音階的第幾級（0 = 主音 Do；負的是低八度）：左手 低 Sol Do Re Mi，右手 Fa Sol La 高 Do
-export const PIANO8_DEGREES = [-3, 0, 1, 2, 3, 4, 5, 7];
+// ---- 連續的鍵盤：手指按在哪個鍵上就是哪個鍵（使用者同意，照真的鋼琴）----
+// 曾經是兩隻手各 4 個鍵、每根手指固定一個鍵：做不到鋼琴的換指（例「5 6 5 4 3 1」用 4 5 4 3 2 1，手要張開）。
+// 9 個鍵是音階的第幾級（0 = Do；負的是低八度）：低 Sol 低 La 低 Ti Do Re Mi Fa Sol La
+export const PIANO_DEGREES = [-3, -2, -1, 0, 1, 2, 3, 4, 5];
 
 // 音階第 k 級的音高（k 可以是負的或超過一個八度）
 export function degreeMidi(steps, root, k, base = 60) {
   const n = steps.length;
   return base + root + steps[((k % n) + n) % n] + 12 * Math.floor(k / n);
 }
-export const piano8Notes = (steps, root) => PIANO8_DEGREES.map((k) => degreeMidi(steps, root, k));
+export const pianoKeyboardNotes = (steps, root) => PIANO_DEGREES.map((k) => degreeMidi(steps, root, k));
 
-// 這隻手彈哪一組：手腕在畫面左半邊彈左組（鍵 0–3），右半邊彈右組（鍵 4–7）
-export const handGroup = (wristX, W) => (wristX < W / 2 ? 0 : 1);
-
-// 手指（0 食指 … 3 小指）按到 8 個鍵裡的哪一個
-export function key8OfFinger(lm, W) {
-  const wx = Array.isArray(lm[0]) ? lm[0][0] : lm[0].x;
-  const g = handGroup(wx, W);
-  return keyOfFinger(lm).map((k) => g * 4 + k);
+// 指尖在哪個鍵的正上方（rects：由左到右的鍵）；不在任何鍵上回傳 -1
+export function keyUnderX(x, rects) {
+  return rects.findIndex((r) => x >= r.x && x < r.x + r.w);
 }

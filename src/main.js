@@ -2,10 +2,11 @@ import './style.css';
 import { PointFilter } from './core/oneEuro.js';
 import { distance, segmentIntersection } from './core/geometry.js';
 import { lengthToFrequency, quantizeToScale, noteName, midiToFreq, usesFlats, pitchClassName } from './core/pitch.js';
-import { piano8Notes, key8OfFinger } from './core/piano.js';
+import { pianoKeyboardNotes, keyUnderX, PIANO_DEGREES } from './core/piano.js';
 import { TWO_TIGERS } from './core/songs.js';
 import { SongPractice } from './core/songPractice.js';
-import { keySignature, staffStep, stemUp, ledgerSteps, SHARP_STEPS, FLAT_STEPS, KEY_FINGERING, keyHand } from './core/staff.js';
+import { keySignature, staffStep, stemUp, ledgerSteps, SHARP_STEPS, FLAT_STEPS } from './core/staff.js';
+import { songNotes } from './core/songs.js';
 import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency, PUPPET_SIZES, TEMPOS } from './core/settings.js';
 // 畫面上的音名照目前的調號寫（F 大調寫 B♭、不寫 A#；使用者：「用成學音樂的」）
 const nameOf = (midi) => noteName(midi, { flats: usesFlats(settings.scale, settings.root) });
@@ -1282,13 +1283,16 @@ function drawHud(now) {
 // 按鍵測試的 4 個鍵：畫面中間偏下（下方是校正說明框）。判斷成按下去就亮起來，要按的鍵加外框。
 // 鍵的位置只跟畫面大小有關，分析紀錄時用同一個算法算回來（存檔裡有畫面大小）
 // 空中鋼琴是 8 個鍵（左右手各 4 個，中間留空隙分組）；按鍵測試是 4 個
+// 空中鋼琴：連續的 9 個鍵（低 Sol 到 La），手指按在哪個鍵上就是哪個鍵；鍵寬約一根手指的間距
+// （實測右手拇指到小指約 339px，平均一根約 85px）。按鍵測試是 4 或 5 個分開的鍵
 function pianoKeyRects() {
-  const n = scene.state === 'piano' ? 8 : PIANO_KEYS;
-  const w = Math.max(56, W * 0.05), gap = 8, groupGap = n === 8 ? Math.max(24, W * 0.03) : 0;
-  const total = n * w + (n - 1) * gap + groupGap;
+  const piano = scene.state === 'piano';
+  const n = piano ? PIANO_DEGREES.length : PIANO_KEYS;
+  const w = piano ? Math.max(52, W * 0.055) : Math.max(56, W * 0.05), gap = piano ? 3 : 8;
+  const total = n * w + (n - 1) * gap;
   // 空中鋼琴的鍵放低一點：上方是五線譜
-  const x0 = W / 2 - total / 2, top = H * (n === 8 ? 0.53 : 0.45), h = H * 0.17;
-  return Array.from({ length: n }, (_, i) => ({ x: x0 + i * (w + gap) + (i >= 4 ? groupGap : 0), y: top, w, h }));
+  const x0 = W / 2 - total / 2, top = H * (piano ? 0.53 : 0.45), h = H * 0.17;
+  return Array.from({ length: n }, (_, i) => ({ x: x0 + i * (w + gap), y: top, w, h }));
 }
 // 按鍵偵測（實驗中，見 core/keyPress.js）：判斷成按下去的那個鍵亮 0.25 秒，使用者直接看準不準。
 // 每次判斷記一筆在 window.__keyPresses（分析用）
@@ -1301,17 +1305,19 @@ let practiceRestartAt = null;
 window.__practice = () => practice; // 除錯：照譜練習的進度、是否在按錯後的等待中
 window.__keyPresses = [];
 function updateKeyPress(key, h, now) {
-  // 按鍵測試（有拇指時用五根）和空中鋼琴（四根）各用各的偵測器
+  // 按鍵測試和空中鋼琴各用各的偵測器；空中鋼琴用五根（含拇指，鋼琴的五指位置）
   const test = scene.state === 'keyTest';
   if (test) h.keyPressTest ??= new KeyPressDetector({ tips: PIANO_THUMB ? FIVE_TIPS : undefined });
-  else h.keyPress ??= new KeyPressDetector();
-  const { pressed, depth } = (test ? h.keyPressTest : h.keyPress).update(now, h.lm);
-  // 按鍵測試照提示的那隻手對應；空中鋼琴：手在左半邊彈左組、右半邊彈右組，組內照指根左右順序
-  const keyOf = scene.state === 'piano' ? key8OfFinger(h.lm, W) : null;
+  else h.keyPress5 ??= new KeyPressDetector({ tips: FIVE_TIPS });
+  const det = test ? h.keyPressTest : h.keyPress5;
+  const { pressed, depth } = det.update(now, h.lm);
   // 空中鋼琴只算放在鍵盤附近的手：畫面角落其他人的手（滑手機）曾被當成按錯（截圖：還沒彈就有兩個鍵變紅）
   if (scene.state === 'piano' && !handNearKeys(h.lm)) return;
+  const rects = scene.state === 'piano' ? pianoKeyRects() : null;
   for (const f of pressed) {
-    const k = keyOf ? keyOf[f] : pianoKeyOf(PIANO_HAND, f, { thumb: PIANO_THUMB });
+    // 按鍵測試照提示的那隻手對應；空中鋼琴看按下去的那根指尖在哪個鍵的正上方（照真的鋼琴，可以換指）
+    const k = rects ? keyUnderX(h.lm[det.tips[f].tip].x, rects) : pianoKeyOf(PIANO_HAND, f, { thumb: PIANO_THUMB });
+    if (k < 0) continue; // 指尖不在任何鍵上
     keyFlash[k] = now;
     if (scene.state === 'piano') {
       playPianoKey(k, depth[f]);
@@ -1329,7 +1335,7 @@ function updateKeyPress(key, h, now) {
 // 照譜練習的五線譜（使用者：「鋼琴譜應該也要照正式的來」）：高音譜號、調號、4/4、照時值畫的音符、
 // 符桿方向、八分音符橫槓、小節線與終止線；音符上方是鋼琴指法（1 拇指 … 5 小指），左手藍、右手粉紅。
 // 彈過的變淡，現在要彈的用那隻手的顏色。兩行各 4 小節
-const HAND_COLOR = { left: '#60a5fa', right: '#f472b6' };
+const HAND_COLOR = { L: '#60a5fa', R: '#f472b6' };
 function drawSongScore() {
   if (scene.state !== 'piano' || !practice) return;
   const song = practice.song;
@@ -1388,7 +1394,7 @@ function drawSongScore() {
       // 八分音符兩兩一組（同一拍）共用符桿方向與橫槓
       const groupOf = (k) => (placed[k].note.beats < 1 ? Math.floor(placed.slice(0, k).reduce((a, p) => a + p.note.beats, 0)) : null);
       placed.forEach((p, k) => {
-        const color = p.i < practice.i ? DONE : p.i === practice.i ? HAND_COLOR[keyHand(p.key)] : INK;
+        const color = p.i < practice.i ? DONE : p.i === practice.i ? HAND_COLOR[p.note.hand] : INK;
         const y = yOf(p.step);
         ctx2d.strokeStyle = color;
         ctx2d.fillStyle = color;
@@ -1409,10 +1415,10 @@ function drawSongScore() {
         ctx2d.beginPath(); ctx2d.moveTo(sx, y); ctx2d.lineTo(sx, tipY); ctx2d.stroke();
         p.stem = { sx, tipY, up };
         // 指法（音符上方，照手的顏色；彈過的變淡）
-        ctx2d.fillStyle = p.i < practice.i ? DONE : HAND_COLOR[keyHand(p.key)];
+        ctx2d.fillStyle = p.i < practice.i ? DONE : HAND_COLOR[p.note.hand];
         ctx2d.font = `700 ${p.i === practice.i ? 15 : 12}px system-ui, sans-serif`;
         ctx2d.textAlign = 'center';
-        ctx2d.fillText(String(KEY_FINGERING[p.key]), p.nx, yOf(12));
+        ctx2d.fillText(String(p.note.finger), p.nx, yOf(12));
         // 延長：二分音符不用另外畫
       });
       // 橫槓
@@ -1450,7 +1456,7 @@ function handNearKeys(lm) {
 }
 
 // 空中鋼琴：8 個鍵的音用設定的調的大調（歌是大調寫的）；按得越深越大聲
-const currentPianoNotes = () => piano8Notes(SCALES.major.steps, settings.root);
+const currentPianoNotes = () => pianoKeyboardNotes(SCALES.major.steps, settings.root);
 function playPianoKey(k, depth) {
   const midi = currentPianoNotes()[k];
   const r = pianoKeyRects()[k];
@@ -1471,6 +1477,9 @@ function drawPianoKeys(now) {
   // 下一個要按的鍵整個填上那隻手的顏色、寫上指法；再下一個用淡框預告；按錯後的 1 秒鍵變暗（等一下再按）
   const target = piano ? practice?.target ?? null : null;
   const after = piano && practice && !practice.done ? practice.keys[practice.i + 1] ?? null : null;
+  const notesOfSong = piano && practice ? songNotes(practice.song) : null;
+  const nowNote = notesOfSong && !practice.done ? notesOfSong[practice.i] : null;
+  const nextNote = notesOfSong ? notesOfSong[practice.i + 1] ?? null : null;
   const locked = piano && practice?.locked(now);
   ctx2d.save();
   pianoKeyRects().forEach((r, i) => {
@@ -1479,19 +1488,19 @@ function drawPianoKeys(now) {
     const guide = target === i && !locked;
     ctx2d.beginPath();
     ctx2d.roundRect(r.x, r.y, r.w, r.h, 8);
-    ctx2d.fillStyle = wrong ? '#fca5a5' : lit ? '#fde68a' : locked ? 'rgba(255, 255, 255, 0.3)' : guide ? HAND_COLOR[keyHand(i)] : 'rgba(255, 255, 255, 0.85)';
+    ctx2d.fillStyle = wrong ? '#fca5a5' : lit ? '#fde68a' : locked ? 'rgba(255, 255, 255, 0.3)' : guide ? HAND_COLOR[nowNote.hand] : 'rgba(255, 255, 255, 0.85)';
     ctx2d.fill();
     if (guide) {
       ctx2d.fillStyle = '#ffffff';
       ctx2d.font = '800 34px system-ui, sans-serif';
       ctx2d.textAlign = 'center';
       ctx2d.textBaseline = 'middle';
-      ctx2d.fillText(String(KEY_FINGERING[i]), r.x + r.w / 2, r.y + r.h * 0.4);
+      ctx2d.fillText(String(nowNote.finger), r.x + r.w / 2, r.y + r.h * 0.4);
       ctx2d.textBaseline = 'alphabetic';
     }
     if (after === i && !guide && !locked) {
       ctx2d.lineWidth = 3;
-      ctx2d.strokeStyle = HAND_COLOR[keyHand(i)];
+      ctx2d.strokeStyle = HAND_COLOR[nextNote.hand];
       ctx2d.globalAlpha = 0.6;
       ctx2d.stroke();
       ctx2d.globalAlpha = 1;
@@ -1629,7 +1638,7 @@ function enterScene(next, prev) {
     practiceRestartAt = null;
     panelTitle.textContent = '空中鋼琴';
     panelMsg.textContent = TWO_TIGERS.name;
-    panelSub.textContent = '兩隻手放在鍵的上方，照著框起來的鍵往下按';
+    panelSub.textContent = '右手拇指放在 Do，照著變色的鍵和上面的數字（第幾指）往下按';
   }
   // 各場景開放的動作：自由演奏全開；拉弦作答的關卡只能拉弦；按鍵測試、空中鋼琴全關；其他只能撥弦
   action.allow = next === 'keyTest' || next === 'piano' ? { build: false, edit: false, clear: false }

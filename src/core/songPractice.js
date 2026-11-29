@@ -2,12 +2,12 @@
 // 曾經讓無名指與小指互相按錯也算對（實測約三成混淆，見 core/keyPress.js），結果按錯也往下跳
 // （重播 recordings/piano-song-presses.json：開頭與最後一句共 3 次）。使用者：「彈錯就先維持那個音不要跳過」→ 拿掉。
 import { songNotes, degreeOf } from './songs.js';
-import { PIANO8_DEGREES } from './piano.js';
+import { PIANO_DEGREES } from './piano.js';
 
 // 按錯後 lockMs 內按什麼都不算（使用者：「一直亂按就過了，這樣不對吧」，選了停 1 秒）。
 // 不用「這一小節重來」：無名指和小指本來就約三成會被判混，太嚴格會一直被誤判卡住
 export class SongPractice {
-  constructor(song, degrees = PIANO8_DEGREES, { lockMs = 1000 } = {}) {
+  constructor(song, degrees = PIANO_DEGREES, { lockMs = 1000 } = {}) {
     this.lockMs = lockMs;
     this.lockedUntil = -Infinity;
     this.mistakes = 0;

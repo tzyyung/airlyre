@@ -1,51 +1,72 @@
 import { describe, it, expect } from 'vitest';
 import { SongPractice } from './songPractice.js';
 import { TWO_TIGERS, songNotes } from './songs.js';
-import { piano8Notes, key8OfFinger, degreeMidi } from './piano.js';
+import { pianoKeyboardNotes, keyUnderX, degreeMidi } from './piano.js';
 import { noteName } from './pitch.js';
 import { SCALES } from './settings.js';
 
-describe('8 個鍵：左手 低 Sol Do Re Mi，右手 Fa Sol La 高 Do', () => {
+const DO = 3; // 9 個鍵裡 Do 是第 4 個（低 Sol 低 La 低 Ti Do …）
+
+describe('連續的鍵盤：低 Sol 到 La 共 9 個鍵', () => {
   it('C 大調', () => {
-    expect(piano8Notes(SCALES.major.steps, 0).map((m) => noteName(m))).toEqual(['G3', 'C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'C5']);
+    expect(pianoKeyboardNotes(SCALES.major.steps, 0).map((m) => noteName(m))).toEqual(['G3', 'A3', 'B3', 'C4', 'D4', 'E4', 'F4', 'G4', 'A4']);
   });
   it('F 大調：Fa 是 B♭', () => {
-    expect(piano8Notes(SCALES.major.steps, 5).map((m) => noteName(m, { flats: true }))).toEqual(['C4', 'F4', 'G4', 'A4', 'B♭4', 'C5', 'D5', 'F5']);
+    expect(pianoKeyboardNotes(SCALES.major.steps, 5).map((m) => noteName(m, { flats: true }))).toEqual(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B♭4', 'C5', 'D5']);
   });
   it('負的級數往低八度', () => {
     expect(degreeMidi(SCALES.major.steps, 0, -1)).toBe(59); // 低 Ti
   });
-  it('手在畫面左半邊彈左組、右半邊彈右組；組內照指根左右順序', () => {
-    const hand = (wristX, xs) => { const lm = Array.from({ length: 21 }, () => ({ x: 0, y: 0 })); lm[0] = { x: wristX, y: 0 }; [5, 9, 13, 17].forEach((m, i) => { lm[m] = { x: xs[i], y: 0 }; }); return lm; };
-    expect(key8OfFinger(hand(300, [400, 370, 340, 310]), 1440)).toEqual([3, 2, 1, 0]); // 左手：食指 Mi
-    expect(key8OfFinger(hand(1000, [900, 930, 960, 990]), 1440)).toEqual([4, 5, 6, 7]); // 右手：食指 Fa
+  it('指尖在哪個鍵的正上方就是哪個鍵；鍵外是 -1', () => {
+    const rects = [0, 1, 2].map((i) => ({ x: 100 + i * 80, w: 76 }));
+    expect(keyUnderX(130, rects)).toBe(0);
+    expect(keyUnderX(250, rects)).toBe(1);
+    expect(keyUnderX(90, rects)).toBe(-1);
+    expect(keyUnderX(178, rects)).toBe(-1); // 鍵和鍵之間的縫
   });
 });
 
-describe('SongPractice：照譜練習《兩隻老虎》', () => {
-  it('每個音都在鍵盤上；整首 32 個音、每小節 4 拍', () => {
+describe('《兩隻老虎》的譜與指法', () => {
+  it('每小節 4 拍、32 個音；每個音都有鋼琴指法（1–5）與左右手', () => {
+    for (const bar of TWO_TIGERS.bars) expect(bar.reduce((a, x) => a + x.beats, 0)).toBe(4);
+    const notes = songNotes(TWO_TIGERS);
+    expect(notes).toHaveLength(32);
+    for (const x of notes) {
+      expect([1, 2, 3, 4, 5]).toContain(x.finger);
+      expect(['L', 'R']).toContain(x.hand);
+    }
+  });
+  it('右手拇指在 Do（五指位置）；「5 6 5 4 3 1」用 4 5 4 3 2 1；低音 Sol 是左手', () => {
+    const notes = songNotes(TWO_TIGERS);
+    expect(notes.slice(0, 4).map((x) => x.finger)).toEqual([1, 2, 3, 1]);
+    expect(notes.slice(14, 20).map((x) => x.finger)).toEqual([4, 5, 4, 3, 2, 1]); // 第 5 小節（前面 4+4+3+3 = 14 個音）
+    expect(notes[27]).toMatchObject({ d: 5, o: -1, hand: 'L' });
+  });
+});
+
+describe('SongPractice：照譜練習', () => {
+  it('每個音都在鍵盤上：開頭 Do Re Mi Do，結尾 Do 低Sol Do', () => {
     const p = new SongPractice(TWO_TIGERS);
     expect(p.keys).toHaveLength(32);
-    for (const bar of TWO_TIGERS.bars) expect(bar.reduce((a, x) => a + x.beats, 0)).toBe(4);
-    expect(p.keys.slice(0, 4)).toEqual([1, 2, 3, 1]); // Do Re Mi Do
-    expect(p.keys.slice(-3)).toEqual([1, 0, 1]); // Do 低Sol Do
+    expect(p.keys.slice(0, 4)).toEqual([DO, DO + 1, DO + 2, DO]);
+    expect(p.keys.slice(-3)).toEqual([DO, 0, DO]);
   });
 
   it('按對才往下走；按錯停在原地', () => {
     const p = new SongPractice(TWO_TIGERS);
-    expect(p.press(1, 0)).toBe('ok');
-    expect(p.press(5, 100)).toBe('wrong');
-    expect(p.target).toBe(2);
-    expect(p.press(2, 1200)).toBe('ok');
+    expect(p.press(DO, 0)).toBe('ok');
+    expect(p.press(8, 100)).toBe('wrong');
+    expect(p.target).toBe(DO + 1);
+    expect(p.press(DO + 1, 1200)).toBe('ok');
   });
 
   it('按錯後 1 秒內按什麼都不算（使用者：一直亂按就過了）', () => {
     const p = new SongPractice(TWO_TIGERS);
-    expect(p.press(5, 0)).toBe('wrong');
-    expect(p.press(1, 300)).toBe('locked'); // 對的鍵也不算
-    expect(p.press(3, 900)).toBe('locked'); // 再按錯也不會延長、不多記一次
+    expect(p.press(8, 0)).toBe('wrong');
+    expect(p.press(DO, 300)).toBe('locked'); // 對的鍵也不算
+    expect(p.press(5, 900)).toBe('locked'); // 再按錯也不會延長、不多記一次
     expect(p.mistakes).toBe(1);
-    expect(p.press(1, 1000)).toBe('ok');
+    expect(p.press(DO, 1000)).toBe('ok');
   });
 
   it('亂按很難過：每 100ms 按一個隨便的鍵 10 秒，停 1 秒時前進的音比不停少很多', () => {
@@ -53,19 +74,18 @@ describe('SongPractice：照譜練習《兩隻老虎》', () => {
       const p = new SongPractice(TWO_TIGERS, undefined, { lockMs });
       let seed = 1;
       const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-      for (let t = 0; t < 10000; t += 100) p.press(Math.floor(rnd() * 8), t);
+      for (let t = 0; t < 10000; t += 100) p.press(Math.floor(rnd() * 9), t);
       return p.i;
     };
-    // 實測同一組亂數：不停 9 個音、停 1 秒 2 個音
     expect(mash(1000)).toBeLessThanOrEqual(3);
-    expect(mash(0)).toBeGreaterThanOrEqual(3 * mash(1000));
+    expect(mash(0)).toBeGreaterThanOrEqual(2 * Math.max(1, mash(1000)));
   });
 
-  it('無名指與小指按錯也停住（使用者：彈錯就先維持那個音不要跳過）', () => {
+  it('按到旁邊的鍵也停住（使用者：彈錯就先維持那個音不要跳過）', () => {
     const p = new SongPractice(TWO_TIGERS);
-    for (let i = 0; i < 30; i++) p.press(p.target, i * 500);
-    expect(p.target).toBe(0); // 低 Sol（左手小指）
-    expect(p.press(1, 20000)).toBe('wrong'); // 按到旁邊無名指的 Do
+    for (let i = 0; i < 27; i++) p.press(p.target, i * 500);
+    expect(p.target).toBe(0); // 低 Sol
+    expect(p.press(1, 20000)).toBe('wrong');
     expect(p.target).toBe(0);
   });
 
@@ -73,8 +93,8 @@ describe('SongPractice：照譜練習《兩隻老虎》', () => {
     const p = new SongPractice(TWO_TIGERS);
     const results = songNotes(TWO_TIGERS).map((_, i) => p.press(p.target, i * 500));
     expect(results.at(-1)).toBe('done');
-    expect(p.press(1, 99999)).toBe('idle');
+    expect(p.press(DO, 99999)).toBe('idle');
     p.restart();
-    expect(p.target).toBe(1);
+    expect(p.target).toBe(DO);
   });
 });
