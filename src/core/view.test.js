@@ -10,7 +10,7 @@ describe('畫面模式與隱私', () => {
       expect(drawsCameraImage('puppet', faceTracked)).toBe(faceTracked);
       expect(drawsCameraImage('silhouette', faceTracked)).toBe(false);
       expect(drawsCameraImage('hands', faceTracked)).toBe(false);
-      // 風景：就算偵測到臉（畫了小熊頭）也不畫鏡頭影像，房間不會出現
+      // 風景：不畫鏡頭影像，房間不會出現
       expect(drawsCameraImage('scenery', faceTracked)).toBe(false);
     }
   });

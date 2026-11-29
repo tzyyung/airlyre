@@ -156,10 +156,11 @@ button {
   font-size: 14px;
 }
 
+/* 除錯資訊（按 D）：左上已經是設定列，放左下 */
 #hud {
   position: fixed;
   left: 16px;
-  top: 16px;
+  bottom: 16px;
   margin: 0;
   padding: 8px 12px;
   border-radius: 8px;
@@ -204,17 +205,22 @@ button {
   background: linear-gradient(to right, currentColor calc(var(--p) * 100%), rgba(255, 255, 255, 0.15) 0);
 }
 
+/* 設定列放在左上（使用者要求）。寬度不能伸到畫面中間：上方正中間有標題框（#panel），寬的話會自動換行 */
 #controls {
   position: fixed;
   left: 16px;
-  bottom: 16px;
-  right: 120px;
+  top: 16px;
+  max-width: calc(50vw - 216px);
   display: flex;
   flex-wrap: wrap;
   gap: 8px 16px;
   margin: 0;
   font-size: 14px;
   color: var(--muted);
+}
+
+#controls label[hidden] {
+  display: none;
 }
 
 #controls label {
@@ -234,6 +240,16 @@ button {
 
 #controls option {
   color: #0b0d12;
+}
+
+/* 窄螢幕：左上放不下（會擠到中間的標題框），維持在左下 */
+@media (max-width: 760px) {
+  #controls {
+    top: auto;
+    bottom: 16px;
+    right: 120px;
+    max-width: none;
+  }
 }
 
 /* 回到選單：指尖停留時外圈填滿（--p 由程式更新，0–1） */

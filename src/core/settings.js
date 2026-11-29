@@ -19,8 +19,16 @@ export const TIMBRES = {
   laser: { name: '雷射' },
 };
 
+// 小熊頭大小（玩偶模式）：乘在依臉算出的大小上；使用者要求可以調
+export const PUPPET_SIZES = {
+  s: { name: '小', scale: 0.85 },
+  m: { name: '中', scale: 1 },
+  l: { name: '大', scale: 1.2 },
+  xl: { name: '特大', scale: 1.4 },
+};
+
 // 畫面預設玩偶：保留背景、臉換成玩偶頭（使用者要求不上鏡）
-export const DEFAULT_SETTINGS = { scale: 'pentatonic', root: 0, timbre: 'harp', view: 'puppet' };
+export const DEFAULT_SETTINGS = { scale: 'pentatonic', root: 0, timbre: 'harp', view: 'puppet', puppetSize: 'm' };
 
 export function normalizeSettings(raw) {
   const s = raw && typeof raw === 'object' ? raw : {};
@@ -29,6 +37,7 @@ export function normalizeSettings(raw) {
     root: Number.isInteger(s.root) && s.root >= 0 && s.root < 12 ? s.root : DEFAULT_SETTINGS.root,
     timbre: Object.hasOwn(TIMBRES, s.timbre) ? s.timbre : DEFAULT_SETTINGS.timbre,
     view: Object.hasOwn(VIEWS, s.view) ? s.view : DEFAULT_SETTINGS.view,
+    puppetSize: Object.hasOwn(PUPPET_SIZES, s.puppetSize) ? s.puppetSize : DEFAULT_SETTINGS.puppetSize,
   };
 }
 

@@ -2,7 +2,7 @@ import './style.css';
 import { PointFilter } from './core/oneEuro.js';
 import { distance } from './core/geometry.js';
 import { lengthToFrequency, quantizeToScale, noteName } from './core/pitch.js';
-import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency } from './core/settings.js';
+import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency, PUPPET_SIZES } from './core/settings.js';
 import { pinchPoint, showsGrabHint } from './core/pinch.js';
 import { handReading } from './core/handSignals.js';
 import { Plucker } from './core/plucker.js';
@@ -89,6 +89,8 @@ const scaleSel = document.getElementById('scale');
 const rootSel = document.getElementById('root');
 const timbreSel = document.getElementById('timbre');
 const viewSel = document.getElementById('view');
+const puppetSizeSel = document.getElementById('puppet-size');
+const puppetSizeLabel = document.getElementById('puppet-size-label');
 const menuBtn = document.getElementById('menu-btn');
 const panel = document.getElementById('panel');
 const panelTitle = document.getElementById('panel-title');
@@ -145,7 +147,8 @@ function updateUi() {
   intro.classList.toggle('title', playing() && scn === 'title');
   titleHint.hidden = !(app.state === 'camera' && scn === 'title');
   clearBtn.hidden = !playing() || scn !== 'free';
-  controls.hidden = clearBtn.hidden;
+  // 設定列：自由演奏與選擇模式都顯示（一開始就能換畫面模式）；音感冒險裡不顯示，關卡進行中換音階會影響答題
+  controls.hidden = !playing() || (scn !== 'free' && scn !== 'menu');
   menuBtn.hidden = !playing() || scn === 'menu' || scn === 'title';
   panel.hidden = !playing() || scn === 'free' || scn === 'title';
 }
@@ -166,13 +169,19 @@ fillSelect(scaleSel, Object.entries(SCALES).map(([id, s]) => [id, s.name]));
 fillSelect(rootSel, ROOTS.map((name, i) => [String(i), name]));
 fillSelect(timbreSel, Object.entries(TIMBRES).map(([id, t]) => [id, t.name]));
 fillSelect(viewSel, Object.entries(VIEWS).map(([id, v]) => [id, v.name]));
+fillSelect(puppetSizeSel, Object.entries(PUPPET_SIZES).map(([id, p]) => [id, p.name]));
 scaleSel.value = settings.scale;
 rootSel.value = String(settings.root);
 timbreSel.value = settings.timbre;
 viewSel.value = settings.view;
+puppetSizeSel.value = settings.puppetSize;
+// 小熊大小只在玩偶模式顯示
+const syncPuppetSize = () => { puppetSizeLabel.hidden = settings.view !== 'puppet'; };
+syncPuppetSize();
 
 controls.addEventListener('change', () => {
-  settings = normalizeSettings({ scale: scaleSel.value, root: Number(rootSel.value), timbre: timbreSel.value, view: viewSel.value });
+  settings = normalizeSettings({ scale: scaleSel.value, root: Number(rootSel.value), timbre: timbreSel.value, view: viewSel.value, puppetSize: puppetSizeSel.value });
+  syncPuppetSize();
   if (needsBody()) vision.initBody().catch((err) => console.error('body tracker init failed', err));
   puppetSmoother.reset(); // 切換畫面模式時，玩偶頭不要從舊位置滑過來
   try {
@@ -417,10 +426,10 @@ const tracker = vision;      // delegate、inferenceMs、rate
 const body = vision.body;    // ready、hasMask、maskCanvas、face、ms
 window.__body = body; // 除錯：從主控台檢查剪影遮罩與臉部偵測
 window.__vision = vision;
-const needsBody = () => settings.view === 'silhouette' || settings.view === 'puppet' || settings.view === 'scenery';
-// 要不要人像遮罩（剪影、玩偶要；風景只要臉的位置，不做人像分割）
-const needsMask = () => settings.view === 'silhouette' || settings.view === 'puppet';
-const needsFace = () => settings.view === 'puppet' || settings.view === 'scenery';
+// 風景模式只做手部追蹤：不畫小熊頭（使用者要求），所以人像分割、臉部偵測都不需要
+const needsBody = () => settings.view === 'silhouette' || settings.view === 'puppet';
+const needsMask = () => needsBody();
+const needsFace = () => settings.view === 'puppet';
 const hands = new Map(); // key → { fsm, fingers, pinchFilter, tipFilters, lm, pp, tips, visible }
 let nextHandId = 1;
 let lastVideoTime = -1;
@@ -669,10 +678,12 @@ function sceneryCanvas() {
   return sceneryCache;
 }
 
-// 玩偶頭：臉換成小熊頭（玩偶、風景模式）
+// 玩偶頭：臉換成小熊頭
 function drawPuppetHead() {
   const face = faceOnScreen(body.face.landmarks, coverMapper(video.videoWidth, video.videoHeight, W, H));
-  const pose = puppetSmoother.update(fitPuppet(face), performance.now() / 1000); // 平滑，頭才不會抖
+  const fit = fitPuppet(face);
+  fit.r *= PUPPET_SIZES[settings.puppetSize].scale; // 使用者選的大小
+  const pose = puppetSmoother.update(fit, performance.now() / 1000); // 平滑，頭才不會抖
   if (puppetDebug) ctx2d.globalAlpha = puppetDebug === 2 ? 0 : 0.4;
   drawPuppet(pose);
   ctx2d.globalAlpha = 1;
@@ -682,10 +693,9 @@ function drawPuppetHead() {
 function drawBackground() {
   const live = app.state === 'camera' && video.readyState >= 2;
   const faceTracked = Boolean(body.face); // 偵測不到時沿用最後位置 0.3 秒，之後才算消失
-  // 風景：不碰鏡頭影像
+  // 風景：不碰鏡頭影像，也不畫小熊頭
   if (settings.view === 'scenery') {
     ctx2d.drawImage(sceneryCanvas(), 0, 0, W, H);
-    if (live && faceTracked) drawPuppetHead();
     return;
   }
   if (live && drawsCameraImage(settings.view, faceTracked)) {

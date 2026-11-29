@@ -4,7 +4,7 @@ export const VIEWS = {
   silhouette: { name: '剪影' },
   puppet: { name: '玩偶' },
   hands: { name: '只有手' },
-  // 風景：程式畫的夜景＋手，臉的位置用小熊頭；不畫鏡頭影像、不做人像分割（省 GPU 給手部追蹤）
+  // 風景：程式畫的夜景＋手；不畫鏡頭影像、不畫小熊頭，只做手部追蹤（省 GPU）
   scenery: { name: '風景' },
 };
 

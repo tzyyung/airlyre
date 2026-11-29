@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { SCALES, ROOTS, TIMBRES, DEFAULT_SETTINGS, normalizeSettings, rootFrequency } from './settings.js';
+import { PUPPET_SIZES } from './settings.js';
 import { quantizeToScale, noteName } from './pitch.js';
 
 describe('音階定義', () => {
@@ -39,7 +40,7 @@ describe('主音頻率', () => {
 
 describe('normalizeSettings：讀回的設定不合法時用預設值', () => {
   it('合法設定原樣保留', () => {
-    const s = { scale: 'minor', root: 2, timbre: 'guitar', view: 'puppet' };
+    const s = { scale: 'minor', root: 2, timbre: 'guitar', view: 'puppet', puppetSize: 'l' };
     expect(normalizeSettings(s)).toEqual(s);
   });
 
@@ -55,5 +56,16 @@ describe('normalizeSettings：讀回的設定不合法時用預設值', () => {
     expect(SCALES[DEFAULT_SETTINGS.scale]).toBeTruthy();
     expect(ROOTS[DEFAULT_SETTINGS.root]).toBeTruthy();
     expect(TIMBRES[DEFAULT_SETTINGS.timbre]).toBeTruthy();
+  });
+});
+
+describe('小熊大小（使用者要求可以調）', () => {
+  it('預設中；讀回的值不認得就退回中；大小依序變大', () => {
+    expect(normalizeSettings({}).puppetSize).toBe('m');
+    expect(normalizeSettings({ puppetSize: 'huge' }).puppetSize).toBe('m');
+    expect(normalizeSettings({ puppetSize: 'xl' }).puppetSize).toBe('xl');
+    const scales = Object.values(PUPPET_SIZES).map((p) => p.scale);
+    expect([...scales].sort((a, b) => a - b)).toEqual(scales);
+    expect(PUPPET_SIZES.m.scale).toBe(1); // 「中」維持原本依臉算出的大小
   });
 });
