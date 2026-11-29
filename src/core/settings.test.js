@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { SCALES, ROOTS, TIMBRES, DEFAULT_SETTINGS, normalizeSettings, rootFrequency } from './settings.js';
-import { PUPPET_SIZES } from './settings.js';
+import { PUPPET_SIZES, PIANO_TEMPOS } from './settings.js';
 import { quantizeToScale, noteName } from './pitch.js';
 
 describe('音階定義', () => {
@@ -40,7 +40,7 @@ describe('主音頻率', () => {
 
 describe('normalizeSettings：讀回的設定不合法時用預設值', () => {
   it('合法設定原樣保留', () => {
-    const s = { scale: 'minor', root: 2, timbre: 'guitar', view: 'puppet', puppetSize: 'l', tempo: '100' };
+    const s = { scale: 'minor', root: 2, timbre: 'guitar', view: 'puppet', puppetSize: 'l', tempo: '100', pianoTempo: '60' };
     expect(normalizeSettings(s)).toEqual(s);
   });
 
@@ -67,5 +67,14 @@ describe('小熊大小（使用者要求可以調）', () => {
     const scales = Object.values(PUPPET_SIZES).map((p) => p.scale);
     expect([...scales].sort((a, b) => a - b)).toEqual(scales);
     expect(PUPPET_SIZES.m.scale).toBe(1); // 「中」維持原本依臉算出的大小
+  });
+});
+
+describe('空中鋼琴的速度（使用者：可以加個速度，就像看譜那樣的）', () => {
+  it('預設 ♩ = 80；讀回的值不認得就退回 80；速度由慢到快', () => {
+    expect(normalizeSettings({}).pianoTempo).toBe('80');
+    expect(normalizeSettings({ pianoTempo: '999' }).pianoTempo).toBe('80');
+    const bpms = Object.values(PIANO_TEMPOS).map((t) => t.bpm);
+    expect([...bpms].sort((a, b) => a - b)).toEqual(bpms);
   });
 });

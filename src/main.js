@@ -7,7 +7,7 @@ import { TWO_TIGERS } from './core/songs.js';
 import { SongPractice } from './core/songPractice.js';
 import { keySignature, staffStep, stemUp, ledgerSteps, SHARP_STEPS, FLAT_STEPS } from './core/staff.js';
 import { songNotes } from './core/songs.js';
-import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency, PUPPET_SIZES, TEMPOS } from './core/settings.js';
+import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency, PUPPET_SIZES, TEMPOS, PIANO_TEMPOS } from './core/settings.js';
 // 畫面上的音名照目前的調號寫（F 大調寫 B♭、不寫 A#；使用者：「用成學音樂的」）
 const nameOf = (midi) => noteName(midi, { flats: usesFlats(settings.scale, settings.root) });
 import { pinchPoint, showsGrabHint } from './core/pinch.js';
@@ -111,6 +111,8 @@ const puppetSizeSel = document.getElementById('puppet-size');
 const puppetSizeLabel = document.getElementById('puppet-size-label');
 const tempoSel = document.getElementById('tempo');
 const tempoLabel = document.getElementById('tempo-label');
+const pianoTempoSel = document.getElementById('piano-tempo');
+const pianoTempoLabel = document.getElementById('piano-tempo-label');
 const menuBtn = document.getElementById('menu-btn');
 const keysBtn = document.getElementById('keys-btn');
 const panel = document.getElementById('panel');
@@ -175,6 +177,7 @@ function updateUi() {
   // 功能選單按鈕（用滑鼠點；手用的「選單」按鈕維持回到選擇模式）
   keysBtn.hidden = !playing() || scn === 'title';
   tempoLabel.hidden = scn !== 'free'; // 節拍只在自由演奏
+  pianoTempoLabel.hidden = scn !== 'piano'; // 速度只在空中鋼琴
   panel.hidden = !playing() || scn === 'free' || scn === 'title' || scn === 'keyTest'; // 按鍵測試的說明在下方的校正框
 }
 
@@ -198,6 +201,7 @@ fillSelect(timbreSel, Object.entries(TIMBRES).map(([id, t]) => [id, t.name]));
 fillSelect(viewSel, Object.entries(VIEWS).map(([id, v]) => [id, v.name]));
 fillSelect(puppetSizeSel, Object.entries(PUPPET_SIZES).map(([id, p]) => [id, p.name]));
 fillSelect(tempoSel, Object.entries(TEMPOS).map(([id, t]) => [id, t.name]));
+fillSelect(pianoTempoSel, Object.entries(PIANO_TEMPOS).map(([id, t]) => [id, t.name]));
 scaleSel.value = settings.scale;
 rootSel.value = String(settings.root);
 labelRoots();
@@ -205,12 +209,14 @@ timbreSel.value = settings.timbre;
 viewSel.value = settings.view;
 puppetSizeSel.value = settings.puppetSize;
 tempoSel.value = settings.tempo;
+pianoTempoSel.value = settings.pianoTempo;
 // 小熊大小只在玩偶模式顯示
 const syncPuppetSize = () => { puppetSizeLabel.hidden = settings.view !== 'puppet'; };
 syncPuppetSize();
 
 controls.addEventListener('change', () => {
-  settings = normalizeSettings({ scale: scaleSel.value, root: Number(rootSel.value), timbre: timbreSel.value, view: viewSel.value, puppetSize: puppetSizeSel.value, tempo: tempoSel.value });
+  settings = normalizeSettings({ scale: scaleSel.value, root: Number(rootSel.value), timbre: timbreSel.value, view: viewSel.value, puppetSize: puppetSizeSel.value, tempo: tempoSel.value, pianoTempo: pianoTempoSel.value });
+  if (practice) practice.beatMs = pianoBeatMs(); // 換速度不用重來
   syncPuppetSize();
   labelRoots();
   stopBeat(); // 換節拍：從頭開始（循環也清掉，速度不同無法沿用）
@@ -1365,6 +1371,7 @@ function updateKeyPress(key, h, now) {
 // 符桿方向、八分音符橫槓、小節線與終止線；音符上方是鋼琴指法（1 拇指 … 5 小指），左手藍、右手粉紅。
 // 彈過的變淡，現在要彈的用那隻手的顏色。兩行各 4 小節
 const HAND_COLOR = { L: '#60a5fa', R: '#f472b6' };
+const pianoBeatMs = () => 60000 / PIANO_TEMPOS[settings.pianoTempo].bpm;
 function drawSongScore() {
   if (scene.state !== 'piano' || !practice) return;
   const song = practice.song;
@@ -1399,12 +1406,15 @@ function drawSongScore() {
     ctx2d.textBaseline = 'middle';
     const steps = ks.type === 'flat' ? FLAT_STEPS : SHARP_STEPS;
     for (let k = 0; k < ks.count; k++) { ctx2d.fillText(ks.type === 'flat' ? '♭' : '♯', x, yOf(steps[k]) - (ks.type === 'flat' ? gap * 0.35 : 0)); x += gap * 1.1; }
-    // 拍號（只在第一行）
+    // 拍號與速度記號（只在第一行；速度記號照樂譜慣例寫在左上角，跟著設定的速度）
     if (row === 0) {
       ctx2d.font = `700 ${gap * 2.2}px Georgia, serif`;
       ctx2d.textAlign = 'center';
       ctx2d.fillText('4', x + gap, yOf(6));
       ctx2d.fillText('4', x + gap, yOf(2));
+      ctx2d.font = '700 14px system-ui, sans-serif';
+      ctx2d.textAlign = 'left';
+      ctx2d.fillText(`♩ = ${PIANO_TEMPOS[settings.pianoTempo].bpm}`, x0, yOf(12));
       x += gap * 2.6;
     }
     x += gap * 0.8;
@@ -1675,11 +1685,11 @@ function enterScene(next, prev) {
     calib.startT = null;
   }
   if (next === 'piano') {
-    practice = new SongPractice(TWO_TIGERS);
+    practice = new SongPractice(TWO_TIGERS, undefined, { beatMs: pianoBeatMs() });
     practiceRestartAt = null;
     panelTitle.textContent = '空中鋼琴';
     panelMsg.textContent = TWO_TIGERS.name;
-    panelSub.textContent = '右手拇指放在 Do 鍵上，照著變色的鍵和上面寫的手指往下按';
+    panelSub.textContent = '拇指放在 Do，照變色的鍵和手指按'; // 太長會撐寬說明框、蓋到左上的設定列（量過：曾重疊 29px）
   }
   // 各場景開放的動作：自由演奏全開；拉弦作答的關卡只能拉弦；按鍵測試、空中鋼琴全關；其他只能撥弦
   action.allow = next === 'keyTest' || next === 'piano' ? { build: false, edit: false, clear: false }

@@ -35,8 +35,16 @@ export const TEMPOS = {
   120: { name: '120', bpm: 120 },
 };
 
+// 空中鋼琴照譜練習的速度（使用者：「可以加個速度，就像看譜那樣的」）：譜上標 ♩ = 速度
+export const PIANO_TEMPOS = {
+  60: { name: '♩ = 60 慢', bpm: 60 },
+  80: { name: '♩ = 80', bpm: 80 },
+  100: { name: '♩ = 100', bpm: 100 },
+  120: { name: '♩ = 120 快', bpm: 120 },
+};
+
 // 畫面預設玩偶：保留背景、臉換成玩偶頭（使用者要求不上鏡）
-export const DEFAULT_SETTINGS = { scale: 'pentatonic', root: 0, timbre: 'harp', view: 'puppet', puppetSize: 'm', tempo: 'off' };
+export const DEFAULT_SETTINGS = { scale: 'pentatonic', root: 0, timbre: 'harp', view: 'puppet', puppetSize: 'm', tempo: 'off', pianoTempo: '80' };
 
 export function normalizeSettings(raw) {
   const s = raw && typeof raw === 'object' ? raw : {};
@@ -47,6 +55,7 @@ export function normalizeSettings(raw) {
     view: Object.hasOwn(VIEWS, s.view) ? s.view : DEFAULT_SETTINGS.view,
     puppetSize: Object.hasOwn(PUPPET_SIZES, s.puppetSize) ? s.puppetSize : DEFAULT_SETTINGS.puppetSize,
     tempo: Object.hasOwn(TEMPOS, s.tempo) ? s.tempo : DEFAULT_SETTINGS.tempo,
+    pianoTempo: Object.hasOwn(PIANO_TEMPOS, s.pianoTempo) ? s.pianoTempo : DEFAULT_SETTINGS.pianoTempo,
   };
 }
 
