@@ -1327,8 +1327,12 @@ function updateKeyPress(key, h, now) {
   for (const f of pressed) {
     // 往下量超過一個手掌長是關鍵點在亂跳（那隻假手出現過 1.5–3.6），不是按鍵；實測真的按鍵最大 0.55
     if (depth[f] > 1) continue;
-    // 按鍵測試照提示的那隻手對應；空中鋼琴看按下去的那根指尖按在哪個鍵上（照真的鋼琴，可以換指；上下也要在鍵上）
-    const k = rects ? keyUnderTip(h.lm[det.tips[f].tip], rects) : pianoKeyOf(PIANO_HAND, f, { thumb: PIANO_THUMB });
+    // 按鍵測試照提示的那隻手對應。照譜練習：譜上要的那根手指按下去就是要按的那個鍵，不看指尖對到哪個鍵
+    // （使用者：「移動拇指應該只有拇指鍵有作用，為什麼食指鍵也按到了？」——紀錄裡全是拇指，但拇指尖在 G4、A4、C5 上方）。
+    // 自由彈（沒有在照譜）：看按下去的那根指尖按在哪個鍵上
+    const k = !rects ? pianoKeyOf(PIANO_HAND, f, { thumb: PIANO_THUMB })
+      : want && f === want.finger - 1 ? practice.target
+        : keyUnderTip(h.lm[det.tips[f].tip], rects);
     if (k >= 0) hits.push({ f, k }); // 指尖不在鍵上就不算
   }
   // 照譜練習：譜上要的那根手指經過要按的鍵（指尖由上往下穿過鍵的中線）也算按到
