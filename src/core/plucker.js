@@ -69,6 +69,8 @@ export class Plucker {
       const v = Math.min(1, speed / this.fullSpeed);
       events.push({
         stringId: s.id,
+        // 手指真正劃過弦的時刻：上一幀與這一幀之間，依交點在路徑上的位置內插（節奏判定用，不受處理快慢影響）
+        t: last.t + dt * hit.t,
         position: hit.u,
         direction: hit.side,
         velocity: this.minVelocity + (1 - this.minVelocity) * v,

@@ -152,3 +152,11 @@ describe('SceneFSM：巢狀場景（選單 → 冒險地圖 → 關卡）', () =
     expect(s.send('back')).toBe(true);
   });
 });
+
+describe('節奏回聲：一開始就開放', () => {
+  it('沒有任何進度也能玩；其他關卡照舊要前一關有星星', () => {
+    expect(isUnlocked({}, 'rhythmEcho')).toBe(true);
+    expect(isUnlocked({}, 'higherLower')).toBe(false);
+    expect(isUnlocked({}, 'hideSeek')).toBe(true);
+  });
+});

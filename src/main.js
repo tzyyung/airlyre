@@ -33,6 +33,7 @@ import { pitchMatch } from './core/lessons/pitchMatch.js';
 import { higherLower } from './core/lessons/higherLower.js';
 import { hideSeek } from './core/lessons/hideSeek.js';
 import { detective } from './core/lessons/detective.js';
+import { rhythmEcho } from './core/lessons/rhythmEcho.js';
 import { LEVELS, REGIONS, starsFor, normalizeProgress, isUnlocked, recordStars } from './core/adventure.js';
 import { menuStrings } from './core/menu.js';
 import { stretchChoice } from './core/choice.js';
@@ -405,6 +406,8 @@ function pluckString(s, ev) {
   // 撥選項弦只發出聲音，不會選定（撥弦太容易誤觸，使用者回報）；選擇要捏住往下拉
   if (s.choice && s.locked && !menuPick) onLockedChoice();
   if (s.answerKey !== undefined && lesson?.state === 'attempt' && exercise.answerType === 'pluck') answerPluck(s);
+  // 節奏回聲：記下每一下劃過弦的時刻（滑鼠沒有 ev.t，用現在時間）
+  if (s.answerKey === 'r' && lesson?.state === 'attempt' && exercise.answerType === 'rhythm') rhythmTaps.push(ev.t ?? now);
   // 撥在弦端較亮、中段較圓潤；越快越亮
   const edge = Math.min(ev.position, 1 - ev.position); // 0..0.5
   const brightness = Math.min(1, (1 - edge * 1.2) * (0.55 + 0.45 * ev.velocity));
@@ -434,6 +437,7 @@ const tracker = vision;      // delegate、inferenceMs、rate
 const body = vision.body;    // ready、hasMask、maskCanvas、face、ms
 window.__body = body; // 除錯：從主控台檢查剪影遮罩與臉部偵測
 window.__vision = vision;
+window.__lesson = () => ({ lesson, exercise }); // 除錯：從主控台看目前關卡與題目
 // 風景模式只做手部追蹤：不畫小熊頭（使用者要求），所以人像分割、臉部偵測都不需要
 const needsBody = () => settings.view === 'silhouette' || settings.view === 'puppet';
 const needsMask = () => needsBody();
@@ -1169,7 +1173,7 @@ const MODES = [
   { id: 'free', label: '自由演奏' },
   { id: 'adventure', label: '音感冒險' },
 ];
-const EXERCISES = { hideSeek, higherLower, pitchMatch, detective };
+const EXERCISES = { hideSeek, higherLower, pitchMatch, detective, rhythmEcho };
 // 主要訊息只講「現在要做什麼」，怎麼做放在下面一行小字
 const CHOOSE_HINT = { menu: '選擇模式', adventure: '選擇關卡' };
 const CHOOSE_HOW = '捏住一條弦的一端，往外拉到圓圈就選定';
@@ -1191,6 +1195,7 @@ let reveal = null;     // 用完機會時顯示正確長度（拉弦作答的關
 let shownQuestion = null;
 let unlockedNew = false;
 let flashMsg = null;   // 短暫提示（例如撥到還沒解鎖的關卡）
+let rhythmTaps = [];   // 節奏回聲：這一次作答撥弦的時刻（手指真正劃過弦的時間）
 const menuDwell = new DwellButton({ dwellMs: 800 });
 
 // ---- 冒險進度（存在瀏覽器裡；讀不到就從頭開始） ----
@@ -1410,6 +1415,20 @@ function answerLesson(s) {
   }
 }
 
+// 節奏回聲：撥滿題目的下數就判定；開始撥之後停下來太久也判定（撥太少）
+function checkRhythm(now) {
+  const q = lesson.question;
+  const full = rhythmTaps.length >= q.onsets.length;
+  const stalled = rhythmTaps.length > 0 && now - rhythmTaps[rhythmTaps.length - 1] > exercise.waitMs(q);
+  if (!full && !stalled) return;
+  const res = lesson.answer(rhythmTaps.slice(), now);
+  rhythmTaps = [];
+  const s = answerStringOf('r');
+  if (s) s.answer = res.correct ? 'right' : 'wrong';
+  popForResult(res);
+  if (res.correct && s) celebrate(s);
+}
+
 // 撥弦作答（高低比一比、走音大偵探）
 function answerPluck(s) {
   const now = performance.now();
@@ -1465,10 +1484,12 @@ function updateLesson(now) {
       unlockedNew = wasLocked && nextIdx < LEVELS.length && isUnlocked(progress, LEVELS[nextIdx].id);
       for (const s of [...store.all()]) if (s.answerKey !== undefined) store.remove(s.id);
     }
+    if (lesson.state === 'attempt') rhythmTaps = [];
     const replayStr = store.all().find((s) => s.replay);
     if (replayStr) replayStr.label = lesson.state === 'summary' ? '再玩一次' : '再聽一次';
     lessonPrev = lesson.state;
   }
+  if (exercise.answerType === 'rhythm' && lesson.state === 'attempt') checkRhythm(now);
   playQueued(now);
   renderLessonPanel(now);
 }
@@ -1479,11 +1500,21 @@ const LEVEL_TEXT = {
   higherLower: { goal: '兩條弦各響一次，撥比較高的那一條', attempt: '哪一條比較高？撥它', tip: REPLAY_TIP },
   pitchMatch: { goal: '聽一個音，拉出一條弦對準它', attempt: '拉出一條弦對準剛才的音', tip: REPLAY_TIP },
   detective: { goal: '旋律裡有一個音走掉了，撥出是哪一條', attempt: '哪一條走音了？撥它', tip: REPLAY_TIP },
+  rhythmEcho: { goal: '聽一段節奏，照著在同一條弦上撥一次', attempt: '照剛才的節奏撥', tip: REPLAY_TIP },
 };
 const HOW_TEXT = {
   draft: '雙手靠近捏住，再拉開成一條弦，放開就是作答',
   pluck: '伸直手指劃過弦，就是選它',
+  rhythm: '伸直手指，照剛才的節奏一下一下劃過弦',
 };
+// 節奏回聲的回饋：先講撥了什麼，再講怎麼改
+function rhythmFeedback(r) {
+  const again = r.reveal ? '換下一題' : `再聽一次試試（還有 ${r.triesLeft} 次）`;
+  if (r.hint === 'count') return `你撥了 ${r.tapped} 下，要撥 ${r.need} 下。${again}`;
+  if (r.hint === 'rushing') return `有點趕拍，放慢一點。${again}`;
+  if (r.hint === 'dragging') return `有點拖拍，快一點。${again}`;
+  return `節奏不太一樣，注意哪裡快、哪裡慢。${again}`;
+}
 const HOT_COLD = { cold: '冷', warm: '溫溫的', hot: '好熱！', found: '就是這裡！放開' };
 const DRAFT_HINTS = {
   tooHigh: (n) => `高了，把弦拉長一點（還有 ${n} 次）`,
@@ -1522,6 +1553,7 @@ function renderLessonPanel(now) {
     const q = l.question;
     if (r.correct) msg = q.target !== undefined ? `答對了！${noteName(q.target)}` : '答對了！';
     else if (exercise.answerType === 'draft') msg = r.reveal ? `正確是 ${noteName(q.target)}，虛線是它的長度` : DRAFT_HINTS[r.hint](r.triesLeft);
+    else if (exercise.answerType === 'rhythm') msg = rhythmFeedback(r);
     else if (!r.reveal) msg = `不對喔，再聽一次想想看（還有 ${r.triesLeft} 次）`;
     else if (id === 'higherLower') msg = `比較高的是「${q.answer === 'a' ? '第一個' : '第二個'}」。看，短的弦音比較高`;
     else msg = `走音的是第 ${q.wrongIndex + 1} 條`;

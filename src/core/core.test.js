@@ -274,3 +274,13 @@ describe('showsGrabHint：抓取提示圈只在手指靠近時出現', () => {
     expect(showsGrabHint(0.5, 'pinchPending')).toBe(true);
   });
 });
+
+describe('Plucker：記錄手指真正劃過弦的時刻（節奏判定用）', () => {
+  it('在前後兩幀之間，依交點在路徑上的位置內插', () => {
+    const pl = new Plucker({ minSpeed: 0, rearmDistance: 0 });
+    const s = { id: 1, a: { x: 100, y: 0 }, b: { x: 100, y: 200 } }; // 直的弦在 x = 100
+    pl.update('i', { x: 0, y: 100 }, 1000, [s]);
+    const [ev] = pl.update('i', { x: 200, y: 100 }, 1040, [s]); // 走過 200px（不超過跳點上限），弦在一半處
+    expect(ev.t).toBeCloseTo(1020);
+  });
+});
