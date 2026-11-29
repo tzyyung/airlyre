@@ -1840,11 +1840,39 @@ const COMMANDS = [
   { key: 'P', label: () => `玩偶量測線：${PUPPET_DEBUG_NAMES[puppetDebug]}`, run: () => {
     puppetDebug = puppetDebug === false ? 1 : puppetDebug === 1 ? 2 : false;
   } },
+  { key: 'S', label: () => '存下剛才的紀錄（約 30 秒）', run: saveDiagSnapshot },
   { key: 'D', label: () => `除錯資訊：${hud.hidden ? '關' : '開'}`, run: () => {
     hud.hidden = !hud.hidden;
     plucker.resetStats();
   } },
 ];
+// 存下剛才約 30 秒的除錯紀錄：環狀紀錄會被新資料覆蓋，測完要趕快存（曾因此遺失兩次測試資料）。
+// - 下載成檔案（給使用者保存）
+// - 同時在頁面裡留一份快照（window.__snapshots，最多 5 份，重新載入才清掉），分析時從這裡讀
+// - 附上畫布與鏡頭尺寸：關鍵點是畫布座標，換算回鏡頭畫面要用到
+window.__snapshots = [];
+function saveDiagSnapshot() {
+  const now = new Date();
+  const snap = {
+    at: now.toISOString(),
+    canvas: { W, H },
+    video: { width: video.videoWidth, height: video.videoHeight },
+    diag: diag.slice(),
+    calib: calib.data.slice(),
+  };
+  window.__snapshots.push(snap);
+  if (window.__snapshots.length > 5) window.__snapshots.shift();
+  const pad = (n) => String(n).padStart(2, '0');
+  const name = `diag-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.json`;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(snap)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showPop('已存下剛才的紀錄', 'good');
+}
+
 // 說明裡另外列出的操作（不是指令，不能從選單點）
 const OTHER_KEYS = [
   ['M', '打開或關閉功能選單'],
