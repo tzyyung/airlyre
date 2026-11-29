@@ -664,6 +664,16 @@ describe('HandFSM：從畫面邊緣出去的手等比較久（實測：手掌大
     expect(evs).toContain('gone');
   });
 
+  it('拉弦時指尖還沒碰到邊緣、只有小指那側接近邊緣就整隻手消失：也等 3 秒（使用者回報：左手移出去弦不見）', () => {
+    const h = start();
+    h.update({ visible: true, ratio: 0.05, fist: false, t: 20, nearEdge: true }); // 沒有暫停，只是接近邊緣
+    expect(h.state).toBe('pinched');
+    const evs = [30, 1000, 2000].flatMap((t) => h.update({ visible: false, t }));
+    expect(evs).not.toContain('gone');
+    h.update({ visible: true, ratio: 0.05, fist: false, t: 2100 });
+    expect(h.pinching).toBe(true);
+  });
+
   it('在畫面中間消失（不是從邊緣出去）：維持 0.25 秒就算離開', () => {
     const h = start();
     const evs = [30, 300].flatMap((t) => h.update({ visible: false, t }));

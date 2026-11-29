@@ -507,6 +507,8 @@ function handleHands(detected, now) {
   // 暫停加遲滯（tipsOutNext），避免在邊界來回跳。
   const margin = (p) => Math.min(p.x, 1 - p.x, p.y, 1 - p.y);
   const tipMargins = detected.map((d) => Math.min(margin(d.landmarks[4]), margin(d.landmarks[8])));
+  // 手的任何一個點離鏡頭邊緣 5% 以內：這時消失，多半是從邊緣出去的（手的狀態機會等比較久才算離開）
+  const nearEdges = detected.map((d) => d.landmarks.some((p) => margin(p) < 0.05));
   const worlds = detected.map((d) => d.worldLandmarks);
   const prevWrists = new Map([...hands].filter(([, h]) => h.lm).map(([k, h]) => [k, h.lm[0]]));
   const keys = assignHands(prevWrists, lms.map((lm) => lm[0]), CONFIG.handMatchDist * W, () => `h${nextHandId++}`);
@@ -519,6 +521,7 @@ function handleHands(detected, now) {
   }));
   const partialOf = new Map(keys.map((k, i) => [k, partial[i]]));
   const outOf = new Map(keys.map((k, i) => [k, outs[i]]));
+  const nearEdgeOf = new Map(keys.map((k, i) => [k, nearEdges[i]]));
   const worldOf = new Map(keys.map((k, i) => [k, worlds[i]]));
 
   const events = new Map();
@@ -550,7 +553,7 @@ function handleHands(detected, now) {
     const ratio = scale === null ? Infinity : pinchRatio(lm, scale);
     // 當尺用的點出界、又還沒學過這隻手的尺寸：沒有可信的尺，暫停
     const atEdge = edgeOf.get(key) || scale === null;
-    events.set(key, h.fsm.update({ visible: true, atEdge, ratio, fist, t: now, others }));
+    events.set(key, h.fsm.update({ visible: true, atEdge, nearEdge: nearEdgeOf.get(key), ratio, fist, t: now, others }));
     const evs = events.get(key);
     if (evs.includes('pinchEnd') && h.fsm.lastRelease) record({ t: Math.round(now), key, release: h.fsm.lastRelease });
     // 捏合點：放開途中（手指開始張開）、或手有一部分在鏡頭外（暫停）時，凍結在原地

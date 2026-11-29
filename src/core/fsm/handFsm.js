@@ -16,7 +16,7 @@
 //   （使用者回報，截圖量得比例約 0.41）。研究與依據見 docs/research/fsm-gesture-literature.md。
 //   open / pinched ──握拳──▶ fistPending ──持續 fistMs──▶ fist ──不握拳──▶ fistExitPending ──持續 fistExitMs──▶ open
 //   任何狀態 ──偵測不到──▶ lost（凍結原狀態）──graceMs 內回來──▶ 原狀態；超過 ──▶ gone
-//            （從畫面邊緣出去的手，也就是消失前在 paused，等 edgeGraceMs）
+//            （從畫面邊緣出去的手，也就是消失前在 paused 或有點接近邊緣，等 edgeGraceMs）
 //   任何狀態 ──手有一部分在鏡頭外（atEdge）──▶ paused（凍結原狀態、不送事件、沒有時間上限）
 //            ──手完整回到畫面內──▶ 原狀態，並用這一幀的輸入繼續
 //   （手一半在鏡頭外時，關鍵點位置不可信，會被誤判成放開或握拳：使用者回報）
@@ -75,7 +75,10 @@ export class HandFSM {
   }
 
   // others：中指、無名指、小指指尖相對手掌的移動速度（手掌長度／秒），沒有提供就當作沒動
-  update({ visible, ratio, fist, t, atEdge = false, others = 0 }) {
+  // nearEdge：手的任何一個點接近畫面邊緣（不只指尖）。消失前若是這樣，也算從邊緣出去，給 edgeGraceMs。
+  // 實測：拉弦時手往外移，最先出界的常是小指那一側；指尖還沒碰到邊緣、還沒暫停，整隻手就偵測不到了，
+  // 0.25 秒後被當成離開，拉弦被取消、弦不見（使用者回報：左手移出去弦不見，右手的指尖先碰到邊緣所以沒事）
+  update({ visible, ratio, fist, t, atEdge = false, nearEdge = false, others = 0 }) {
     const ev = [];
     if (this.state === 'gone') return ev;
 
@@ -85,7 +88,7 @@ export class HandFSM {
         this.lostSince = t;
         this.state = 'lost';
         ev.push('lost');
-      } else if (t - this.lostSince > (this.lostFrom === 'paused' ? this.edgeGraceMs : this.graceMs)) {
+      } else if (t - this.lostSince > (this.lostFrom === 'paused' || this.nearEdge ? this.edgeGraceMs : this.graceMs)) {
         // 從畫面邊緣出去的手（消失前在暫停中）等比較久：手掌大半出了鏡頭時 MediaPipe 會整隻手偵測不到，
         // 0.25 秒就算離開的話，移回來時捏住已經被取消（實測 recordings/edge-test.json）。
         // 曾設 1.5 秒：重測時有兩次移出去 2.1–2.2 秒才回來（edge-test-2.json），改成 3 秒
@@ -99,6 +102,7 @@ export class HandFSM {
       this.evidenceT = t; // 看不到的那段時間不算放開證據
       ev.push('found');
     }
+    this.nearEdge = nearEdge;
     // 手有一部分在鏡頭外：暫停，原狀態凍結（不讀這一幀的比例與握拳）
     if (atEdge) {
       if (this.state !== 'paused') {
