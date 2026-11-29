@@ -1309,9 +1309,8 @@ function updateKeyPress(key, h, now) {
     keyFlash[k] = now;
     if (scene.state === 'piano') {
       playPianoKey(k, depth[f]);
-      // 無名指（2）與小指（3）互相按錯也算對（使用者決定）
-      const also = f === 2 ? [keyOf[3]] : f === 3 ? [keyOf[2]] : [];
-      const r = practice?.press(k, also);
+      // 按錯就停在原地（使用者：彈錯就先維持那個音不要跳過；無名指與小指也一樣）
+      const r = practice?.press(k);
       if (r === 'wrong') keyWrong[k] = now;
       if (r === 'done') {
         showPop('完成！', 'good');

@@ -39,11 +39,12 @@ describe('SongPractice：照譜練習《兩隻老虎》', () => {
     expect(p.press(2)).toBe('ok');
   });
 
-  it('無名指與小指互相按錯也算對（使用者決定）：主程式傳進「也算對的鍵」', () => {
+  it('無名指與小指按錯也停住（使用者：彈錯就先維持那個音不要跳過）', () => {
     const p = new SongPractice(TWO_TIGERS);
     for (let i = 0; i < 30; i++) p.press(p.target);
     expect(p.target).toBe(0); // 低 Sol（左手小指）
-    expect(p.press(1, [0])).toBe('ok'); // 按到無名指的鍵，但它是無名指／小指那一對
+    expect(p.press(1)).toBe('wrong'); // 按到旁邊無名指的 Do
+    expect(p.target).toBe(0);
   });
 
   it('彈完回報 done，之後不再前進；restart 從頭', () => {

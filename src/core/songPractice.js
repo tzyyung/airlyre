@@ -1,6 +1,6 @@
 // 照譜練習（使用者：「讓我能練習」）：一次等一個音，按對才往下走，按錯停在原地（不催、不跳過）。
-// 使用者決定：無名指與小指互相按錯也算對（實測約三成混淆、分不開，見 core/keyPress.js）——
-// 所以 press 收一個「也算對的鍵」清單：按下去的是無名指或小指時，主程式把另一根對應的鍵放進來。
+// 曾經讓無名指與小指互相按錯也算對（實測約三成混淆，見 core/keyPress.js），結果按錯也往下跳
+// （重播 recordings/piano-song-presses.json：開頭與最後一句共 3 次）。使用者：「彈錯就先維持那個音不要跳過」→ 拿掉。
 import { songNotes, degreeOf } from './songs.js';
 import { PIANO8_DEGREES } from './piano.js';
 
@@ -23,10 +23,9 @@ export class SongPractice {
   }
 
   // 'ok'：按對、往下一個；'done'：最後一個也按對了；'wrong'：按錯，停在原地；'idle'：已彈完
-  press(key, alsoCounts = []) {
+  press(key) {
     if (this.done) return 'idle';
-    const t = this.keys[this.i];
-    if (key !== t && !alsoCounts.includes(t)) return 'wrong';
+    if (key !== this.keys[this.i]) return 'wrong';
     this.i++;
     return this.done ? 'done' : 'ok';
   }
