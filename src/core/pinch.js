@@ -18,10 +18,11 @@ export const pinchPoint = (lm) => ({ x: (lm[4].x + lm[8].x) / 2, y: (lm[4].y + l
 //      （實測：手腕出界時 MediaPipe 猜的手腕往畫面內拉，掌長縮短約 18%，比例被放大成誤放開）
 //      手轉側面時掌寬會變窄，所以不低於最後一次掌長的 floor 倍
 //   3. 連食指根部或小指根部也出界 → 沿用最後一次掌長（手離鏡頭的距離短時間內變化不大）
-//   4. 還沒學過這隻手：掌寬 × 一般人的比例（defaultK）；連掌寬都量不到 → null（呼叫端應暫停）
+//   4. 還沒學過這隻手：掌寬 × 一般人的比例（defaultK）；量不到掌寬就用食指根部到中指根部 × defaultK59；
+//      都量不到 → null（呼叫端應暫停）
 // out：出界的關鍵點編號集合；memo：每隻手自己的狀態 { k, last }，由這個函式更新
 // defaultK：還沒學過這隻手時用的「掌長 ÷ 掌寬」（實測兩隻手 1.40、1.53）
-export function handScale(lm, out, memo, { learn = 0.1, floor = 0.8, defaultK = 1.45 } = {}) {
+export function handScale(lm, out, memo, { learn = 0.1, floor = 0.8, defaultK = 1.45, defaultK59 = 3.9 } = {}) {
   const has = (i) => !out.has(i);
   const width = distance(lm[5], lm[17]);
   if (has(0) && has(9)) {
@@ -31,9 +32,13 @@ export function handScale(lm, out, memo, { learn = 0.1, floor = 0.8, defaultK = 
     return palm;
   }
   if (!memo.last) {
-    // 手一出現，尺的點就在畫面外（從下方舉手常見，實測會先暫停約 0.6 秒）：先用一般人的比例估。
+    // 手一出現，尺的點就在畫面外（從下方或側邊進來常見，實測會先暫停約 0.6–1 秒）：先用一般人的比例估。
     // 估不準時比例只會偏大 ⇒ 比較難判成捏住，不會造成誤放開（還沒捏住就沒有放開可言）
-    return has(5) && has(17) && width > 1e-6 ? defaultK * width : null;
+    if (has(5) && has(17) && width > 1e-6) return defaultK * width;
+    // 小指根部也出界（從側邊進來）：用食指根部到中指根部，這兩點在手掌中央，很少同時出界
+    // （實測張開時掌長約是它的 3.8–4.0 倍，recordings/pose-calibration.json、edge-test.json）
+    const knuckles = distance(lm[5], lm[9]);
+    return has(5) && has(9) && knuckles > 1e-6 ? defaultK59 * knuckles : null;
   }
   if (has(5) && has(17) && memo.k) return Math.max(memo.k * width, memo.last * floor);
   return memo.last;

@@ -203,8 +203,13 @@ describe('handScale：當尺用的點出界時換備用的尺', () => {
     expect(handScale(hand(), new Set([0]), {})).toBeCloseTo(145);
   });
 
-  it('還沒學過、連掌寬都量不到：回傳 null（呼叫端暫停）', () => {
-    expect(handScale(hand(), new Set([0, 17]), {})).toBeNull();
+  it('還沒學過、小指根部也出界（從側邊進來）：用食指根部到中指根部 × 3.9（實測 h49 因此卡在暫停約 1 秒）', () => {
+    // hand() 的食指根部 (-40,40)、中指根部 (0,40) ⇒ 相距 40
+    expect(handScale(hand(), new Set([0, 17]), {})).toBeCloseTo(156);
+  });
+
+  it('還沒學過、連手掌中央的指根都出界：回傳 null（呼叫端暫停）', () => {
+    expect(handScale(hand(), new Set([0, 9, 17]), {})).toBeNull();
   });
 
   it('實測數字：手腕出界時用掌長算的比例會越過放開門檻，換尺之後不會', () => {

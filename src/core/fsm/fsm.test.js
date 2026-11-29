@@ -638,3 +638,35 @@ describe('finishedStrings：回饋結束時只清掉作答完的弦', () => {
     expect(pulling.state).toBe('drafting');
   });
 });
+
+describe('HandFSM：從畫面邊緣出去的手等比較久（實測：手掌大半出鏡頭時整隻手偵測不到）', () => {
+  const start = () => {
+    const h = new HandFSM({ enter: 0.18, exit: 0.4, holdMs: 0, releaseMs: 200, graceMs: 250, edgeGraceMs: 1500 });
+    h.update({ visible: true, ratio: 0.05, fist: false, t: 0 });
+    h.update({ visible: true, ratio: 0.05, fist: false, t: 10 });
+    return h;
+  };
+
+  it('貼邊暫停後消失：1 秒內回來，仍然是捏住（沒有送出 gone）', () => {
+    const h = start();
+    h.update({ visible: true, ratio: 0.05, fist: false, t: 20, atEdge: true });
+    expect(h.state).toBe('paused');
+    const evs = [30, 500, 1000].flatMap((t) => h.update({ visible: false, t }));
+    expect(evs).not.toContain('gone');
+    h.update({ visible: true, ratio: 0.05, fist: false, t: 1100 });
+    expect(h.pinching).toBe(true);
+  });
+
+  it('貼邊暫停後消失超過 1.5 秒：算離開', () => {
+    const h = start();
+    h.update({ visible: true, ratio: 0.05, fist: false, t: 20, atEdge: true });
+    const evs = [30, 1000, 1600].flatMap((t) => h.update({ visible: false, t }));
+    expect(evs).toContain('gone');
+  });
+
+  it('在畫面中間消失（不是從邊緣出去）：維持 0.25 秒就算離開', () => {
+    const h = start();
+    const evs = [30, 300].flatMap((t) => h.update({ visible: false, t }));
+    expect(evs).toContain('gone');
+  });
+});

@@ -16,14 +16,15 @@
 //   （使用者回報，截圖量得比例約 0.41）。研究與依據見 docs/research/fsm-gesture-literature.md。
 //   open / pinched ──握拳──▶ fistPending ──持續 fistMs──▶ fist ──不握拳──▶ fistExitPending ──持續 fistExitMs──▶ open
 //   任何狀態 ──偵測不到──▶ lost（凍結原狀態）──graceMs 內回來──▶ 原狀態；超過 ──▶ gone
+//            （從畫面邊緣出去的手，也就是消失前在 paused，等 edgeGraceMs）
 //   任何狀態 ──手有一部分在鏡頭外（atEdge）──▶ paused（凍結原狀態、不送事件、沒有時間上限）
 //            ──手完整回到畫面內──▶ 原狀態，並用這一幀的輸入繼續
 //   （手一半在鏡頭外時，關鍵點位置不可信，會被誤判成放開或握拳：使用者回報）
 export class HandFSM {
   // loosenAt：捏住時比例超過這個值，代表手指開始張開（放開途中），位置要凍結
-  constructor({ enter = 0.18, exit = 0.4, holdMs = 60, releaseMs = 50, fistMs = 120, fistExitMs = 100, graceMs = 250, loosenAt = 0.26, releaseSlowMs = 600,
+  constructor({ enter = 0.18, exit = 0.4, holdMs = 60, releaseMs = 50, fistMs = 120, fistExitMs = 100, graceMs = 250, edgeGraceMs = 1500, loosenAt = 0.26, releaseSlowMs = 600,
     alpha = 0.01, beta = 0.05, closingRate = 3, othersMoving = 5, othersDiscount = 0.4 } = {}) {
-    Object.assign(this, { enter, exit, holdMs, releaseMs, fistMs, fistExitMs, graceMs, loosenAt, releaseSlowMs, closingRate, othersMoving, othersDiscount });
+    Object.assign(this, { enter, exit, holdMs, releaseMs, fistMs, fistExitMs, graceMs, edgeGraceMs, loosenAt, releaseSlowMs, closingRate, othersMoving, othersDiscount });
     this.threshold = Math.log((1 - beta) / alpha); // A：約 4.55（α 1%、β 5%）
     this.evidence = 0;      // 放開證據 S（對數概似比的累積）
     this.evidenceT = 0;     // 上次累積的時間
@@ -84,7 +85,9 @@ export class HandFSM {
         this.lostSince = t;
         this.state = 'lost';
         ev.push('lost');
-      } else if (t - this.lostSince > this.graceMs) {
+      } else if (t - this.lostSince > (this.lostFrom === 'paused' ? this.edgeGraceMs : this.graceMs)) {
+        // 從畫面邊緣出去的手（消失前在暫停中）等比較久：手掌大半出了鏡頭時 MediaPipe 會整隻手偵測不到，
+        // 0.25 秒就算離開的話，移回來時捏住已經被取消（實測 recordings/edge-test.json）
         this.state = 'gone';
         ev.push('gone');
       }
