@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { KeyPressDetector, tipDrops } from './keyPress.js';
 import PIANO from './fixtures/piano-left-2026-11-29.json';
+import RIGHT5 from './fixtures/piano-right5-2026-11-29.json';
+import { FIVE_TIPS } from './keyPress.js';
 
 // fixture 每幀 [t, 第 0、5、8、9、12、13、16、17、20 點的 x, y]；還原成 21 點（其他點用不到，補 0）
 const KEEP = [0, 5, 8, 9, 12, 13, 16, 17, 20];
@@ -90,5 +92,35 @@ describe('KeyPressDetector：真手實測（左手，按鍵測試）', () => {
     frames.forEach((d, k) => { a.push(...all.update(k * 33, lm(d)).pressed); b.push(...onlyMiddle.update(k * 33, lm(d), { only: 1 }).pressed); });
     expect(a).toEqual([2]); // 不限定：判成動最多的無名指
     expect(b).toEqual([1]); // 只看中指：中指
+  });
+});
+
+// 右手五指含拇指（空中鋼琴的五指位置、拇指判斷的依據）
+describe('KeyPressDetector：真手實測（右手五指含拇指）', () => {
+  const KEEP5 = [0, 2, 4, 5, 8, 9, 12, 13, 16, 17, 20];
+  const run5 = (step) => {
+    const det = new KeyPressDetector({ tips: FIVE_TIPS });
+    return RIGHT5.steps[step].flatMap(([t, ...xy]) => {
+      const lm = Array.from({ length: 21 }, () => ({ x: 0, y: 0 }));
+      KEEP5.forEach((k, i) => { lm[k] = { x: xy[2 * i], y: xy[2 * i + 1] }; });
+      return det.update(t, lm).pressed;
+    });
+  };
+  const share = (got, f) => got.filter((x) => x === f).length / got.length;
+
+  it('拇指判斷得到：拇指那一步大部分判成拇指', () => {
+    const got = run5('pianoR5Thumb');
+    expect(got.length).toBeGreaterThanOrEqual(4);
+    expect(share(got, 0)).toBeGreaterThanOrEqual(0.7);
+  });
+
+  it('無名指、小指那兩步大部分判對', () => {
+    expect(share(run5('pianoR5Ring'), 3)).toBeGreaterThanOrEqual(0.6);
+    expect(share(run5('pianoR5Pinky'), 4)).toBeGreaterThanOrEqual(0.6);
+  });
+
+  it('五指輪流（拇指到小指）：至少完整出現兩輪', () => {
+    const seq = run5('pianoR5Seq').join('');
+    expect(seq.split('01234').length - 1).toBeGreaterThanOrEqual(2);
   });
 });
