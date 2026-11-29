@@ -1310,7 +1310,10 @@ function updateKeyPress(key, h, now) {
   if (test) h.keyPressTest ??= new KeyPressDetector({ tips: PIANO_THUMB ? FIVE_TIPS : undefined });
   else h.keyPress5 ??= new KeyPressDetector({ tips: FIVE_TIPS });
   const det = test ? h.keyPressTest : h.keyPress5;
-  const { pressed, depth } = det.update(now, h.lm);
+  // 照譜練習：只追蹤譜上要的那根手指（使用者：「如果是中指時，就只追蹤中指的，不然就會漂移按到」）。
+  // 其他手指動了不出聲、也不算按錯。FIVE_TIPS 的順序是拇指、食指…小指，剛好是指法號碼減 1
+  const want = !test && practice && !practice.done ? songNotes(practice.song)[practice.i] : null;
+  const { pressed, depth } = det.update(now, h.lm, { only: want ? want.finger - 1 : null });
   // 空中鋼琴只算放在鍵盤附近的手：畫面角落其他人的手（滑手機）曾被當成按錯（截圖：還沒彈就有兩個鍵變紅）
   if (scene.state === 'piano' && !handNearKeys(h.lm)) return;
   const rects = scene.state === 'piano' ? pianoKeyRects() : null;

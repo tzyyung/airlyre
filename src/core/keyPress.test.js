@@ -74,4 +74,21 @@ describe('KeyPressDetector：真手實測（左手，按鍵測試）', () => {
     }
     expect(presses).toEqual([0, 0]); // 第一下按住很久只算一次；放開後再按算第二次
   });
+
+  it('只看某一根（照譜練習）：旁邊的手指動得比較多也只算那一根；其他手指不算', () => {
+    const lm = (drops) => {
+      const p = Array.from({ length: 21 }, () => ({ x: 0, y: 0 }));
+      p[9] = { x: 0, y: -100 };
+      [[5, 8], [9, 12], [13, 16], [17, 20]].forEach(([mcp, tip], i) => { p[mcp] = { x: 0, y: -100 }; p[tip] = { x: 0, y: -150 + drops[i] * 100 }; });
+      return p;
+    };
+    // 按中指（1），無名指（2）跟著往下更多
+    const frames = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0.2, 0.3, 0], [0, 0.25, 0.35, 0]];
+    const all = new KeyPressDetector();
+    const onlyMiddle = new KeyPressDetector();
+    const a = [], b = [];
+    frames.forEach((d, k) => { a.push(...all.update(k * 33, lm(d)).pressed); b.push(...onlyMiddle.update(k * 33, lm(d), { only: 1 }).pressed); });
+    expect(a).toEqual([2]); // 不限定：判成動最多的無名指
+    expect(b).toEqual([1]); // 只看中指：中指
+  });
 });

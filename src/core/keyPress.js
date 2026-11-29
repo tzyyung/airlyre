@@ -37,8 +37,10 @@ export class KeyPressDetector {
     this.down = tips.map(() => false);
   }
 
-  // 每幀餵一次；回傳這一幀新按下去的手指（0 食指 … 3 小指）陣列，以及每根手指目前的往下量
-  update(t, lm) {
+  // 每幀餵一次；回傳這一幀新按下去的手指（tips 裡的第幾根）陣列，以及每根手指目前的往下量。
+  // only：只看這一根（照譜練習時譜上要的那根）。不用「四根裡最多的」：旁邊的手指漂移得比較多時，
+  // 該按的那根按了也不算、漂移的那根反而被判成按錯（使用者：「如果是中指時，就只追蹤中指的，不然就會漂移按到」）
+  update(t, lm, { only = null } = {}) {
     const drops = tipDrops(lm, this.tips);
     this.history.push({ t, drops });
     while (this.history.length && t - this.history[0].t > this.windowMs) this.history.shift();
@@ -48,7 +50,7 @@ export class KeyPressDetector {
     depth.forEach((d, i) => {
       if (this.down[i]) {
         if (d < this.threshold * this.releaseFrac) this.down[i] = false;
-      } else if (d > this.threshold && d === max) {
+      } else if (d > this.threshold && (only === null ? d === max : i === only)) {
         this.down[i] = true;
         pressed.push(i);
       }
