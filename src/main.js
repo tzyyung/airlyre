@@ -53,7 +53,9 @@ const CONFIG = {
   // 0.30 才算捏住時，手指只是靠近就成立；放開門檻 0.28 時，手臂張開手掌傾斜就被判放開（都是使用者回報）
   // releaseMs 曾設 50：捏住時動其他三指，模型以為食指移開，比例會短暫超過 0.4（實測 66–145ms），
   // 被誤判成放開（使用者回報）。真正放開會一直維持張開，所以要持續 200ms 才算
-  hand: { enter: 0.18, exit: 0.4, holdMs: 60, releaseMs: 200, fistMs: 120, fistExitMs: 100, graceMs: 250 },
+  // fistMs 300：快速劃過弦時手指會短暫收起來、被看成握拳約 0.1 秒（實測），0.12 秒就成立會擋掉撥弦；
+  // 握拳清空本來就要兩手握滿 0.8 秒，拉長不影響清空。重播：劃過時誤判成握拳 3 → 1 次，真的握拳照樣判到
+  hand: { enter: 0.18, exit: 0.4, holdMs: 60, releaseMs: 200, fistMs: 300, fistExitMs: 100, graceMs: 250 },
   // 手指（FingerFSM）：指尖到手腕 ÷ 第二指節到手腕
   finger: { extendAt: 1.2, curlAt: 1.05, extendMs: 50 },
   clearHoldMs: 800,
@@ -467,7 +469,11 @@ function handlePlucks(tipKey, p, now) {
   const strings = store.pluckable();
   for (const ev of plucker.update(tipKey, p, now, strings)) {
     const s = strings.find((x) => x.id === ev.stringId);
-    if (s) { pluckCount++; pluckString(s, ev); }
+    if (s) {
+      pluckCount++;
+      record({ t: Math.round(now), pluck: { tip: tipKey, at: Math.round(ev.t ?? now) } }); // 除錯：成功的撥弦（算觸發率用）
+      pluckString(s, ev);
+    }
   }
 }
 

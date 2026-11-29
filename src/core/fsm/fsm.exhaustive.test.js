@@ -133,7 +133,7 @@ describe('HandFSM 轉換表（每個狀態 × 每種輸入 × 短／長時間）
       pinchPending: [false, false, false],
       pinched: [true, false, false],
       releasePending: [true, false, false],
-      'fistPending(open)': [false, false, false],
+      'fistPending(open)': [false, false, true], // 快要握拳（從張開轉過去）仍可撥：快速劃過弦時手指會短暫收起來被看成握拳
       'fistPending(pinched)': [true, false, false],
       fist: [false, true, false],
       fistExitPending: [false, true, false],

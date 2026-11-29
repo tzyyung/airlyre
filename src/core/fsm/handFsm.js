@@ -63,8 +63,10 @@ export class HandFSM {
   }
 
   // 只有張開的手能撥弦（快要捏、捏住、握拳都不行）
+  // 「快要握拳」也可以撥：只是過渡狀態，快速劃過弦時手指會短暫收起來被看成握拳（實測），擋掉的話劃過的那一下就沒了。
+  // 只限從張開轉過去的；從捏住轉過去的（fistFrom = pinched）不行
   get canPluck() {
-    return this.state === 'open';
+    return this.state === 'open' || (this.state === 'fistPending' && this.fistFrom === 'open');
   }
 
   // 畫面上出現第三隻手時，看不到的那隻立刻視為離開
