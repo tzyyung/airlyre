@@ -3,7 +3,8 @@ import { PointFilter } from './core/oneEuro.js';
 import { distance } from './core/geometry.js';
 import { lengthToFrequency, quantizeToScale, noteName } from './core/pitch.js';
 import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency } from './core/settings.js';
-import { pinchRatio, pinchPoint, handScale, tipsOutNext, showsGrabHint } from './core/pinch.js';
+import { pinchPoint, showsGrabHint } from './core/pinch.js';
+import { handReading } from './core/handSignals.js';
 import { Plucker } from './core/plucker.js';
 import { FINGERS, fingerRatio } from './core/fingers.js';
 import { pickTarget, applyDrag, isOffscreen } from './core/editor.js';
@@ -492,36 +493,12 @@ function handleHands(detected, now) {
 
   // 用手腕位置追蹤是哪一隻手（MediaPipe 的左右標籤偶爾判反，會被誤當成換手）
   const lms = detected.map((d) => d.landmarks.map((p) => map(p.x, p.y)));
-  // 手有一部分在鏡頭外：任何關鍵點貼到鏡頭畫面邊緣（座標是鏡頭畫面的 0–1，不受畫布裁切影響）
-  // 依訊號分別判斷可不可信：
-  // - 拇指尖(4)、食指尖(8)出界：看不到有沒有捏，整隻手暫停
-  // - 當尺用的點（手腕、中指根部、食指根部、小指根部）出界：換備用的尺（handScale），捏合照常判定
-  //   （實測：從下方舉手時手腕常出界，MediaPipe 猜的手腕往內拉，掌長縮短約 18%，比例被放大成誤放開）
-  // - 其他點出界（例如手在畫面右側時小指被切到）：捏合照常判定；握拳沿用上一幀、不算其他三指的移動速度
-  // 座標是鏡頭畫面的 0–1：螢幕畫布會裁掉鏡頭的上下（或左右），畫布邊緣不等於鏡頭邊緣
-  const EDGE = 0.015;
-  const nearEdge = (p) => p.x < EDGE || p.x > 1 - EDGE || p.y < EDGE || p.y > 1 - EDGE;
-  const outs = detected.map((d) => new Set(d.landmarks.flatMap((p, i) => (nearEdge(p) ? [i] : []))));
-  const partial = outs.map((o) => o.size > 0);
-  // 指尖離鏡頭邊緣多遠（0–1）：實測離邊緣 0.03 以內時位置不準，比例中位數從 0.16 被放大到 0.31。
-  // 暫停加遲滯（tipsOutNext），避免在邊界來回跳。
-  const margin = (p) => Math.min(p.x, 1 - p.x, p.y, 1 - p.y);
-  const tipMargins = detected.map((d) => Math.min(margin(d.landmarks[4]), margin(d.landmarks[8])));
-  // 手的任何一個點離鏡頭邊緣 5% 以內：這時消失，多半是從邊緣出去的（手的狀態機會等比較久才算離開）
-  const nearEdges = detected.map((d) => d.landmarks.some((p) => margin(p) < 0.05));
+  // 出界、貼邊、選尺等訊號：見 core/handSignals.js（raw 是鏡頭畫面的 0–1，判斷出界用）
   const worlds = detected.map((d) => d.worldLandmarks);
   const prevWrists = new Map([...hands].filter(([, h]) => h.lm).map(([k, h]) => [k, h.lm[0]]));
   const keys = assignHands(prevWrists, lms.map((lm) => lm[0]), CONFIG.handMatchDist * W, () => `h${nextHandId++}`);
   const seen = new Map(keys.map((k, i) => [k, lms[i]]));
-  const edgeOf = new Map(keys.map((k, i) => {
-    const h = hands.get(k);
-    if (!h) return [k, tipMargins[i] < 0.03]; // 新出現的手：下一幀才有自己的狀態
-    h.tipsMemo ??= {};
-    return [k, tipsOutNext(h.tipsMemo, tipMargins[i], now)];
-  }));
-  const partialOf = new Map(keys.map((k, i) => [k, partial[i]]));
-  const outOf = new Map(keys.map((k, i) => [k, outs[i]]));
-  const nearEdgeOf = new Map(keys.map((k, i) => [k, nearEdges[i]]));
+  const rawOf = new Map(keys.map((k, i) => [k, detected[i].landmarks]));
   const worldOf = new Map(keys.map((k, i) => [k, worlds[i]]));
 
   const events = new Map();
@@ -542,18 +519,14 @@ function handleHands(detected, now) {
     const h = hands.get(key);
     h.lm = lm;
     h.visible = true;
-    const cut = partialOf.get(key);
-    // 其他手指被切到：握拳無法判定，沿用上一幀（只凍結這個訊號；當成「沒握拳」會誤結束清空）
+    h.signals ??= {};
+    const { out, cut, nearEdge, atEdge, ratio } = handReading({ raw: rawOf.get(key), lm, memo: h.signals, t: now });
+    // 有點出界：握拳無法判定，沿用上一幀（只凍結這個訊號；當成「沒握拳」會誤結束清空）
     const fist = cut ? (h.lastFist ?? false) : isFist(lm);
     h.lastFist = fist;
     const others = cut ? 0 : otherFingersSpeed(h, lm, now);
     if (cut) h.othersPrev = null;
-    h.scaleMemo ??= {};
-    const scale = handScale(lm, outOf.get(key), h.scaleMemo);
-    const ratio = scale === null ? Infinity : pinchRatio(lm, scale);
-    // 當尺用的點出界、又還沒學過這隻手的尺寸：沒有可信的尺，暫停
-    const atEdge = edgeOf.get(key) || scale === null;
-    events.set(key, h.fsm.update({ visible: true, atEdge, nearEdge: nearEdgeOf.get(key), ratio, fist, t: now, others }));
+    events.set(key, h.fsm.update({ visible: true, atEdge, nearEdge, ratio, fist, t: now, others }));
     const evs = events.get(key);
     if (evs.includes('pinchEnd') && h.fsm.lastRelease) record({ t: Math.round(now), key, release: h.fsm.lastRelease });
     // 捏合點：放開途中（手指開始張開）、或手有一部分在鏡頭外（暫停）時，凍結在原地
@@ -562,14 +535,14 @@ function handleHands(detected, now) {
     const m = fistMetrics(lm);
     record({
       t: Math.round(now), key, state: h.fsm.state, fist,
-      ratio: +ratio.toFixed(3), out: [...outOf.get(key)], role: action.role(key), mode: action.mode,
+      ratio: +ratio.toFixed(3), out: [...out], role: action.role(key), mode: action.mode,
       curl: m.curl.map((v) => +v.toFixed(2)), indexPalm: +m.indexPalm.toFixed(2), thumbCurl: +m.thumbCurl.toFixed(2),
       // 原始關鍵點（像素），之後遇到其他手勢問題可以直接分析
       lm: lm.map((p) => [Math.round(p.x), Math.round(p.y)]),
     });
     const wlm = worldOf.get(key);
     calib.record(now, {
-      t: Math.round(now), key, fist, state: h.fsm.state, ratio: +ratio.toFixed(3), others: +others.toFixed(2), out: [...outOf.get(key)],
+      t: Math.round(now), key, fist, state: h.fsm.state, ratio: +ratio.toFixed(3), others: +others.toFixed(2), out: [...out],
       lm: lm.map((p) => [Math.round(p.x), Math.round(p.y)]),
       // 3D 座標（公尺，取到 0.1mm）
       wlm: wlm ? wlm.map((p) => [+p.x.toFixed(4), +p.y.toFixed(4), +p.z.toFixed(4)]) : null,
