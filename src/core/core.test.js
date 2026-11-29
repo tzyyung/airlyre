@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { fingerRatio, fingerRatio3D, FINGERS, FINGER_3D } from './fingers.js';
 import { OneEuroFilter } from './oneEuro.js';
 import { segmentIntersection } from './geometry.js';
 import { lengthToFrequency, quantizeToScale, noteName, PENTATONIC_MAJOR } from './pitch.js';
@@ -301,5 +302,48 @@ describe('Plucker：中間有一幀不能撥（快速移動時手指被誤判成
     const s = { id: 1, a: { x: 100, y: 0 }, b: { x: 100, y: 200 } };
     pl.update('i', { x: 40, y: 100 }, 1000, [s]);
     expect(pl.update('i', { x: 160, y: 100 }, 1400, [s])).toEqual([]);
+  });
+});
+
+describe('手指伸直用 3D 判斷（使用者回報：伸食指對著鏡頭就判成沒伸直）', () => {
+  // 食指伸直、指向鏡頭：在 3D 裡沿 z 方向伸出去，2D 投影上指尖和指節疊在一起
+  const pointAtCamera = () => {
+    const w = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }));
+    w[0] = { x: 0, y: 0.08, z: 0 };       // 手腕
+    w[5] = { x: 0, y: 0, z: 0 };          // 指根
+    w[6] = { x: 0, y: 0, z: -0.04 };      // 第二指節
+    w[8] = { x: 0, y: 0, z: -0.08 };      // 指尖
+    return w;
+  };
+  it('3D：指向鏡頭的伸直食指算伸直', () => {
+    expect(fingerRatio3D(pointAtCamera(), FINGERS[0])).toBeGreaterThan(FINGER_3D.extendAt);
+  });
+  it('2D：同一隻手投影到畫面上，比例跟彎起來一樣（所以不能用 2D）', () => {
+    const lm = pointAtCamera().map((p) => ({ x: p.x, y: p.y }));
+    expect(fingerRatio(lm, FINGERS[0])).toBeLessThan(1.05);
+  });
+});
+
+import FINGER_ORIENTATION from './fsm/fixtures/finger-orientation-2026-11-29.json';
+import { FingerFSM as FingerFSMReplay } from './fsm/fingerFsm.js';
+
+describe('真手實測重播：食指方向（fixtures/finger-orientation-2026-11-29.json）', () => {
+  it('3D 判斷：指向鏡頭的伸直食指九成五以上算伸直；握拳完全不算', () => {
+    const fsm = {};
+    const count = {};
+    for (const [label, key, t, [w0, w6, w8]] of FINGER_ORIENTATION.frames) {
+      const w = [];
+      w[0] = { x: w0[0], y: w0[1], z: w0[2] };
+      w[6] = { x: w6[0], y: w6[1], z: w6[2] };
+      w[8] = { x: w8[0], y: w8[1], z: w8[2] };
+      fsm[key] ??= new FingerFSMReplay(FINGER_3D);
+      const st = fsm[key].update(fingerRatio3D(w, FINGERS[0]), t);
+      const c = (count[label] ??= { n: 0, ext: 0 });
+      c.n++;
+      if (st === 'extended') c.ext++;
+    }
+    expect(count.pointCamera.ext / count.pointCamera.n).toBeGreaterThan(0.95);
+    expect(count.pointCameraSwipe.ext / count.pointCameraSwipe.n).toBeGreaterThan(0.95);
+    expect(count.fistTest.ext).toBe(0);
   });
 });

@@ -6,7 +6,7 @@ import { SCALES, ROOTS, TIMBRES, normalizeSettings, rootFrequency, PUPPET_SIZES,
 import { pinchPoint, showsGrabHint } from './core/pinch.js';
 import { handReading } from './core/handSignals.js';
 import { Plucker } from './core/plucker.js';
-import { FINGERS, fingerRatio } from './core/fingers.js';
+import { FINGERS, fingerRatio, fingerRatio3D, FINGER_3D } from './core/fingers.js';
 import { pickTarget, applyDrag, isOffscreen } from './core/editor.js';
 import { coverMapper } from './core/viewport.js';
 import { pluckVisuals } from './core/fx.js';
@@ -507,7 +507,9 @@ function record(entry) {
 function newHand() {
   return {
     fsm: new HandFSM(CONFIG.hand),
-    fingers: Object.fromEntries(FINGERS.map((f) => [f.name, new FingerFSM(CONFIG.finger)])),
+    // 手指伸直用 3D 比例判斷（手指對著鏡頭時 2D 不準）；fingers2d 只在拿不到 3D 座標時用
+    fingers: Object.fromEntries(FINGERS.map((f) => [f.name, new FingerFSM(FINGER_3D)])),
+    fingers2d: Object.fromEntries(FINGERS.map((f) => [f.name, new FingerFSM(CONFIG.finger)])),
     pinchFilter: new PointFilter(CONFIG.pinchFilter),
     tipFilters: Object.fromEntries(FINGERS.map((f) => [f.name, new PointFilter(CONFIG.tipFilter)])),
     tips: {},
@@ -592,7 +594,10 @@ function handleHands(detected, now) {
     h.signals ??= {};
     const { out, cut, nearEdge, atEdge, ratio } = handReading({ raw: rawOf.get(key), lm, memo: h.signals, t: now });
     // 有點出界：握拳無法判定，沿用上一幀（只凍結這個訊號；當成「沒握拳」會誤結束清空）
-    const fist = cut ? (h.lastFist ?? false) : isFist(lm);
+    // 食指用 3D 看是伸直的，就不是握拳（食指對著鏡頭時，2D 的握拳判斷會誤判）
+    const wlmNow = worldOf.get(key);
+    const indexStraight = wlmNow ? fingerRatio3D(wlmNow, FINGERS[0]) > FINGER_3D.extendAt : false;
+    const fist = cut ? (h.lastFist ?? false) : isFist(lm) && !indexStraight;
     h.lastFist = fist;
     const others = cut ? 0 : otherFingersSpeed(h, lm, now);
     if (cut) h.othersPrev = null;
@@ -606,6 +611,7 @@ function handleHands(detected, now) {
     record({
       t: Math.round(now), key, state: h.fsm.state, fist,
       ratio: +ratio.toFixed(3), out: [...out], role: action.role(key), mode: action.mode,
+      idx3d: wlmNow ? +fingerRatio3D(wlmNow, FINGERS[0]).toFixed(2) : null, // 食指 3D 伸直比例（除錯）
       curl: m.curl.map((v) => +v.toFixed(2)), indexPalm: +m.indexPalm.toFixed(2), thumbCurl: +m.thumbCurl.toFixed(2),
       // 原始關鍵點（像素），之後遇到其他手勢問題可以直接分析
       lm: lm.map((p) => [Math.round(p.x), Math.round(p.y)]),
@@ -659,7 +665,10 @@ function handleHands(detected, now) {
       const tipKey = `${key}:${f.name}`;
       const p = h.tipFilters[f.name].filter(lm[f.tip], t);
       h.tips[f.name] = p;
-      const fingerOk = h.fingers[f.name].update(fingerRatio(lm, f), now) === 'extended';
+      const wlm = worldOf.get(key);
+      if (wlm) h.fingers[f.name].update(fingerRatio3D(wlm, f), now);
+      else h.fingers[f.name].state = h.fingers2d[f.name].update(fingerRatio(lm, f), now);
+      const fingerOk = h.fingers[f.name].state === 'extended';
       const before = { ...plucker.stats };
       const hitsBefore = pluckCount;
       // 不能撥的這一幀不丟掉上一幀的位置：快速劃過時畫面模糊，手指常被誤判成彎起來一幀

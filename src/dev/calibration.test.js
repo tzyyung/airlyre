@@ -54,3 +54,14 @@ describe('校正手勢的示意圖（使用者要求：換姿勢前先畫出來�
     expect(c.prepMs).toBeGreaterThan(c.recMs);
   });
 });
+
+describe('校正完成的提示（使用者回報：一直留在畫面上）', () => {
+  it('做完後顯示「完成」3 秒，之後收起來；錄到的資料保留', () => {
+    const c = new Calibration({ steps: [{ id: 'a', text: 'A' }], prepMs: 100, recMs: 100 });
+    c.start(0);
+    c.record(150, { x: 1 });
+    expect(c.status(250)).toEqual({ phase: 'done' });
+    expect(c.status(200 + 3000 + 1)).toBeNull();
+    expect(c.data).toHaveLength(1);
+  });
+});

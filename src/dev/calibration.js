@@ -31,6 +31,7 @@ export class Calibration {
   // 準備 4 秒、記錄 2 秒：使用者回報記錄太長、換下一個姿勢太快
   constructor({ steps = CALIBRATION_STEPS, prepMs = 4000, recMs = 2000 } = {}) {
     Object.assign(this, { steps, prepMs, recMs });
+    this.doneMs = 3000;
     this.startT = null;
     this.data = [];
   }
@@ -52,7 +53,8 @@ export class Calibration {
     // 還沒開始（開始時間設在未來）：算第一步的準備，多等的時間加進倒數
     if (elapsed < 0) return { phase: 'prep', step: this.steps[0], remainingMs: this.prepMs - elapsed };
     const i = Math.floor(elapsed / per);
-    if (i >= this.steps.length) return { phase: 'done' };
+    // 做完：「校正完成」顯示 doneMs 後收起來（曾經一直留在畫面上，使用者回報）；資料保留
+    if (i >= this.steps.length) return elapsed < per * this.steps.length + this.doneMs ? { phase: 'done' } : null;
     const inStep = elapsed - i * per;
     const step = this.steps[i];
     return inStep < this.prepMs
