@@ -99,7 +99,12 @@ export class VisionClient {
     return this.mode === 'worker' && this.handLane.busy;
   }
 
-  async init() {
+  init() {
+    this.initLoading ??= this.#init();
+    return this.initLoading;
+  }
+
+  async #init() {
     try {
       this.handLane = new Lane('hands', (msg) => this.#onMessage(msg));
       const { delegate } = await this.handLane.call('initHands');
@@ -118,6 +123,9 @@ export class VisionClient {
 
   initBody() {
     this.bodyLoading ??= (async () => {
+      // 先等手部初始化完成，才知道要走背景執行緒還是主執行緒。
+      // 曾經在頁面還沒準備好時切換畫面模式：這裡誤判成主執行緒，之後 request 卻走背景執行緒、找不到人像的執行緒而出錯
+      await this.init();
       if (this.mode === 'worker') {
         this.bodyLane = new Lane('body', (msg) => this.#onMessage(msg));
         await this.bodyLane.call('initBody');
@@ -131,11 +139,11 @@ export class VisionClient {
   }
 
   // 送一張畫面給手部；wantBody 時也送給人像（它還在忙就跳過，不影響手部）
-  request(video, ts, { wantBody, wantFace }) {
+  request(video, ts, { wantBody, wantFace, wantMask = true }) {
     if (this.mode === 'main') return this.#requestLocal(video, ts, wantBody, wantFace);
     if (this.mode !== 'worker') return false;
     const sent = this.handLane.send('hands', video, ts);
-    if (wantBody && this.body.ready) this.bodyLane.send('body', video, ts, { wantFace });
+    if (wantBody && this.body.ready && this.bodyLane) this.bodyLane.send('body', video, ts, { wantFace, wantMask });
     return sent;
   }
 

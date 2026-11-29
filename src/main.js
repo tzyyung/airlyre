@@ -20,6 +20,7 @@ import { StringStore, finishedStrings } from './core/fsm/stringFsm.js';
 import { StringSynth } from './audio/synth.js';
 import { VisionClient } from './tracking/visionClient.js';
 import { VIEWS, drawsCameraImage, PoseSmoother } from './core/view.js';
+import { drawScenery } from './core/scenery.js';
 import { fitPuppet, FACE_POINTS } from './core/puppetFit.js';
 import { FaceLandmarker } from '@mediapipe/tasks-vision';
 import { Calibration, PINCH_TEST_STEPS } from './dev/calibration.js';
@@ -416,7 +417,10 @@ const tracker = vision;      // delegate、inferenceMs、rate
 const body = vision.body;    // ready、hasMask、maskCanvas、face、ms
 window.__body = body; // 除錯：從主控台檢查剪影遮罩與臉部偵測
 window.__vision = vision;
-const needsBody = () => settings.view === 'silhouette' || settings.view === 'puppet';
+const needsBody = () => settings.view === 'silhouette' || settings.view === 'puppet' || settings.view === 'scenery';
+// 要不要人像遮罩（剪影、玩偶要；風景只要臉的位置，不做人像分割）
+const needsMask = () => settings.view === 'silhouette' || settings.view === 'puppet';
+const needsFace = () => settings.view === 'puppet' || settings.view === 'scenery';
 const hands = new Map(); // key → { fsm, fingers, pinchFilter, tipFilters, lm, pp, tips, visible }
 let nextHandId = 1;
 let lastVideoTime = -1;
@@ -480,9 +484,8 @@ function processHands(now) {
   // 人像分割＋臉部偵測隔一張鏡頭畫面才做（每秒 15 次）：每次要 16–22ms，在背景執行緒裡也會讓下一張手部畫面晚到。
   // 手部追蹤每張畫面都做；玩偶頭有平滑，更新頻率減半看不出跳動。window.__bodyEvery：除錯用，1 = 每張都做
   bodyTick = (bodyTick + 1) % (window.__bodyEvery ?? 2);
-  const puppet = settings.view === 'puppet';
-  vision.request(video, now, { wantBody: needsBody() && bodyTick === 0, wantFace: puppet });
-  if (!puppet) vision.clearFace();
+  vision.request(video, now, { wantBody: needsBody() && bodyTick === 0, wantFace: needsFace(), wantMask: needsMask() });
+  if (!needsFace()) vision.clearFace();
 }
 
 // 一張鏡頭畫面的手部結果（now：送出那張畫面的時間）
@@ -656,22 +659,41 @@ function drawEffects(dt) {
 // 背景：是否畫鏡頭影像一律由 drawsCameraImage 決定（隱私規則集中在一處）
 //   鏡頭 → 影像；玩偶 → 追蹤到臉時影像＋小熊頭，臉消失太久退回剪影
 //   剪影、只有手 → 不碰影像；模型還沒準備好時就是一片深色
+// 風景背景只在視窗大小改變時重畫，每幀直接貼上
+let sceneryCache = null;
+function sceneryCanvas() {
+  if (!sceneryCache || sceneryCache.width !== W || sceneryCache.height !== H) {
+    sceneryCache = new OffscreenCanvas(W, H);
+    drawScenery(sceneryCache.getContext('2d'), W, H);
+  }
+  return sceneryCache;
+}
+
+// 玩偶頭：臉換成小熊頭（玩偶、風景模式）
+function drawPuppetHead() {
+  const face = faceOnScreen(body.face.landmarks, coverMapper(video.videoWidth, video.videoHeight, W, H));
+  const pose = puppetSmoother.update(fitPuppet(face), performance.now() / 1000); // 平滑，頭才不會抖
+  if (puppetDebug) ctx2d.globalAlpha = puppetDebug === 2 ? 0 : 0.4;
+  drawPuppet(pose);
+  ctx2d.globalAlpha = 1;
+  if (puppetDebug) drawPuppetDebug(face, pose);
+}
+
 function drawBackground() {
   const live = app.state === 'camera' && video.readyState >= 2;
   const faceTracked = Boolean(body.face); // 偵測不到時沿用最後位置 0.3 秒，之後才算消失
+  // 風景：不碰鏡頭影像
+  if (settings.view === 'scenery') {
+    ctx2d.drawImage(sceneryCanvas(), 0, 0, W, H);
+    if (live && faceTracked) drawPuppetHead();
+    return;
+  }
   if (live && drawsCameraImage(settings.view, faceTracked)) {
     drawCover(video);
     ctx2d.fillStyle = 'rgba(8, 10, 16, 0.5)';
     ctx2d.fillRect(0, 0, W, H);
     // 玩偶：臉換成小熊頭
-    if (settings.view === 'puppet') {
-      const face = faceOnScreen(body.face.landmarks, coverMapper(video.videoWidth, video.videoHeight, W, H));
-      const pose = puppetSmoother.update(fitPuppet(face), performance.now() / 1000); // 平滑，頭才不會抖
-      if (puppetDebug) ctx2d.globalAlpha = puppetDebug === 2 ? 0 : 0.4;
-      drawPuppet(pose);
-      ctx2d.globalAlpha = 1;
-      if (puppetDebug) drawPuppetDebug(face, pose);
-    }
+    if (settings.view === 'puppet') drawPuppetHead();
     return;
   }
   const g = ctx2d.createLinearGradient(0, 0, 0, H);
@@ -1693,7 +1715,20 @@ async function ensureSound() {
 }
 
 let lastFrameT = performance.now();
+// 每幀的工作出錯時只記錄、不讓迴圈停下：曾經一個錯誤讓迴圈停掉，畫面凍結、追蹤也停了，
+// 從外面看起來就是「手不見了」（切換畫面模式時，人像初始化與手部初始化的時序衝突）
+let loopErrors = 0;
 function loop() {
+  requestAnimationFrame(loop);
+  try {
+    frame();
+  } catch (err) {
+    loopErrors++;
+    if (loopErrors <= 3) console.error('frame failed', err); // 每幀都出錯時不要洗版
+  }
+}
+
+function frame() {
   const now = performance.now();
   const dt = Math.min(0.05, (now - lastFrameT) / 1000);
   lastFrameT = now;
@@ -1721,7 +1756,6 @@ function loop() {
   drawClearProgress();
   drawHud(now);
   drawCalibration(now);
-  requestAnimationFrame(loop);
 }
 
 // ---- 滑鼠試玩：Shift + 拖曳拉弦、拖曳端點或弦身改弦、移動滑鼠撥弦 ----

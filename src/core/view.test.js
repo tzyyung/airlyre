@@ -4,12 +4,14 @@ import { normalizeSettings, DEFAULT_SETTINGS } from './settings.js';
 
 describe('畫面模式與隱私', () => {
   it('「鏡頭」一定畫影像；「玩偶」偵測到過臉（有玩偶頭可以蓋）才畫；其他一律不畫', () => {
-    expect(Object.keys(VIEWS).sort()).toEqual(['camera', 'hands', 'puppet', 'silhouette']);
+    expect(Object.keys(VIEWS).sort()).toEqual(['camera', 'hands', 'puppet', 'scenery', 'silhouette']);
     for (const faceTracked of [true, false]) {
       expect(drawsCameraImage('camera', faceTracked)).toBe(true);
       expect(drawsCameraImage('puppet', faceTracked)).toBe(faceTracked);
       expect(drawsCameraImage('silhouette', faceTracked)).toBe(false);
       expect(drawsCameraImage('hands', faceTracked)).toBe(false);
+      // 風景：就算偵測到臉（畫了小熊頭）也不畫鏡頭影像，房間不會出現
+      expect(drawsCameraImage('scenery', faceTracked)).toBe(false);
     }
   });
 

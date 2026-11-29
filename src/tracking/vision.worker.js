@@ -92,11 +92,12 @@ function detectHands(bitmap, ts) {
 }
 
 // 人像分割在縮小到 320×180 的畫面上跑（遮罩讀回 CPU 的成本跟像素數成正比）；臉用原始解析度（遠一點的臉縮小後偵測不到）
-function detectBody(bitmap, ts, wantFace) {
+// wantMask：風景模式只要臉的位置，不做人像分割（省 GPU 給手部追蹤）
+function detectBody(bitmap, ts, wantFace, wantMask = true) {
   const t0 = performance.now();
-  smallCtx.drawImage(bitmap, 0, 0, SMALL_W, SMALL_H);
   let mask = null;
-  segmenter.segmentForVideo(small, stamp('seg', ts), (result) => {
+  if (wantMask) smallCtx.drawImage(bitmap, 0, 0, SMALL_W, SMALL_H);
+  if (wantMask) segmenter.segmentForVideo(small, stamp('seg', ts), (result) => {
     const masks = result.confidenceMasks;
     if (!masks?.length) return;
     const person = masks.length > 1 ? masks[1] : masks[0];
@@ -126,9 +127,9 @@ self.onmessage = async ({ data }) => {
         self.postMessage({ type: 'done', id });
       }
     } else if (data.type === 'body') {
-      const { bitmap, ts, wantFace, id } = data;
+      const { bitmap, ts, wantFace, wantMask, id } = data;
       try {
-        const b = detectBody(bitmap, ts, wantFace);
+        const b = detectBody(bitmap, ts, wantFace, wantMask);
         self.postMessage({ type: 'body', id, ts, ...b }, b.mask ? [b.mask.buffer] : []);
       } finally {
         bitmap.close();
