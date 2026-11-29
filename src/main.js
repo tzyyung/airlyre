@@ -37,6 +37,7 @@ import { detective } from './core/lessons/detective.js';
 import { rhythmEcho } from './core/lessons/rhythmEcho.js';
 import { beatTap, COUNT_IN_BEATS, PHRASE_BEATS, LEAD_MS } from './core/lessons/beatTap.js';
 import { calibrateOffset } from './core/beatTap.js';
+import { timeToX, wavePoints, tapMarks } from './core/timeline.js';
 import { LEVELS, REGIONS, starsFor, normalizeProgress, isUnlocked, recordStars } from './core/adventure.js';
 import { menuStrings } from './core/menu.js';
 import { stretchChoice } from './core/choice.js';
@@ -1220,6 +1221,8 @@ let rhythmTaps = [];   // 節奏回聲：這一次作答撥弦的時刻（手指
 // 跟著拍子撥：這一題的時間表（performance.now 的毫秒）、這一次的撥弦、延遲校正
 let beatRun = null;    // { phraseStart, beatMs, targets（絕對時間）, end }
 let beatTaps = [];
+let rhythmPromptStart = null; // 節奏回聲：示範開始的時間（時間軸的播放線）
+let rhythmShownTaps = [];     // 節奏回聲：剛判定的那一次撥弦（回饋時留在時間軸上比對）
 let beatCalib = null;  // 節拍延遲校正中：{ clicks（絕對時間）, taps, end }
 const BEAT_OFFSET_KEY = 'air-strings.beatOffsetMs';
 let beatOffset = (() => {
@@ -1398,6 +1401,7 @@ function schedulePrompt(now) {
   const q = lesson.question;
   const notes = exercise.promptNotes?.(q) ?? [{ midi: q.target, at: 0 }, { midi: q.target, at: 800 }];
   promptQueue = notes.map((n) => ({ t: now + n.at, midi: n.midi, key: n.key }));
+  if (exercise.answerType === 'rhythm') { rhythmPromptStart = now; rhythmShownTaps = []; }
 }
 
 function playQueued(now) {
@@ -1470,7 +1474,7 @@ function scheduleBeatRun(now) {
   const countStart = audioNow + LEAD_MS / 1000;
   for (let i = 0; i < COUNT_IN_BEATS + PHRASE_BEATS; i++) synth.click({ at: countStart + i * beatSec, accent: i % 4 === 0 });
   const phraseStart = audioToPerf(countStart + COUNT_IN_BEATS * beatSec, audioNow, now);
-  beatRun = { phraseStart, beatMs: q.beatMs, targets: q.targets.map((t) => phraseStart + t), end: phraseStart + PHRASE_BEATS * q.beatMs + 400 };
+  beatRun = { phraseStart, countStart: phraseStart - COUNT_IN_BEATS * q.beatMs, beatMs: q.beatMs, targets: q.targets.map((t) => phraseStart + t), end: phraseStart + PHRASE_BEATS * q.beatMs + 400 };
   beatTaps = [];
 }
 
@@ -1516,6 +1520,134 @@ function updateCalibration(now) {
   lesson.start(now);
 }
 
+// ---- 節奏時間軸（使用者要求：要看得出什麼時候撥）----
+const TL_OK = '#86efac', TL_OFF = '#fdba74';
+
+function strokeWave(pts, t0, t1, x0, x1, y, amp) {
+  ctx2d.beginPath();
+  pts.forEach((p, i) => {
+    const x = timeToX(p.t, t0, t1, x0, x1);
+    if (i) ctx2d.lineTo(x, y + p.y * amp); else ctx2d.moveTo(x, y + p.y * amp);
+  });
+  ctx2d.stroke();
+}
+
+function tapDot(x, y, ok) {
+  ctx2d.beginPath();
+  ctx2d.arc(x, y, 7, 0, Math.PI * 2);
+  ctx2d.fillStyle = ok ? TL_OK : TL_OFF;
+  ctx2d.fill();
+}
+
+// 節奏回聲：題目畫成聲波；示範時播放線走過的那段亮起來；作答時你撥的每一下標在上面（綠＝對準、橘＝偏掉）
+function drawRhythmTimeline(now) {
+  if (!lesson || exercise?.answerType !== 'rhythm') return;
+  const st = lesson.state;
+  if (st !== 'prompt' && st !== 'attempt' && st !== 'feedback') return;
+  const q = lesson.question, s = answerStringOf('r');
+  if (!q || !s) return;
+  const x0 = s.a.x, x1 = s.b.x, y = s.a.y + H * 0.17, amp = Math.min(26, H * 0.035);
+  const t0 = -q.beatMs * 0.25, t1 = q.onsets[q.onsets.length - 1] + q.beatMs;
+  const pts = wavePoints(q.onsets, t0, t1);
+  ctx2d.save();
+  // 每一拍的刻度
+  ctx2d.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx2d.lineWidth = 1;
+  for (let b = 0; b * q.beatMs <= t1; b++) {
+    const x = timeToX(b * q.beatMs, t0, t1, x0, x1);
+    ctx2d.beginPath();
+    ctx2d.moveTo(x, y - amp - 6);
+    ctx2d.lineTo(x, y + amp + 6);
+    ctx2d.stroke();
+  }
+  // 題目的聲波：先畫淡的整段
+  ctx2d.lineWidth = 2;
+  ctx2d.strokeStyle = 'rgba(165,180,252,0.35)';
+  strokeWave(pts, t0, t1, x0, x1, y, amp);
+  // 播放線：示範時從示範開始算；作答時從你撥的第一下開始算
+  const head = st === 'prompt' && rhythmPromptStart !== null ? now - rhythmPromptStart
+    : st === 'attempt' && rhythmTaps.length ? now - rhythmTaps[0] : null;
+  if (head !== null && head >= t0) {
+    const hx = timeToX(Math.min(head, t1), t0, t1, x0, x1);
+    if (st === 'prompt') {
+      ctx2d.save();
+      ctx2d.beginPath();
+      ctx2d.rect(x0 - 2, y - amp - 10, hx - x0 + 2, 2 * amp + 20);
+      ctx2d.clip();
+      ctx2d.strokeStyle = '#c7d2fe';
+      ctx2d.lineWidth = 2.5;
+      strokeWave(pts, t0, t1, x0, x1, y, amp);
+      ctx2d.restore();
+    }
+    ctx2d.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx2d.lineWidth = 2;
+    ctx2d.beginPath();
+    ctx2d.moveTo(hx, y - amp - 10);
+    ctx2d.lineTo(hx, y + amp + 10);
+    ctx2d.stroke();
+  }
+  // 你撥的每一下（作答中，或回饋時留著比對）
+  const taps = st === 'attempt' ? rhythmTaps : st === 'feedback' ? rhythmShownTaps : [];
+  for (const m of tapMarks(q.onsets, taps)) if (m.t <= t1) tapDot(timeToX(m.t, t0, t1, x0, x1), y, m.ok);
+  ctx2d.restore();
+}
+
+// 跟著拍子撥：譜面往左捲，音符碰到左邊的判定線就撥；你撥的位置也標出來
+const BT_PAST = 400, BT_AHEAD = 2400;
+function drawBeatTimeline(now) {
+  if (!beatRun || !lesson || (lesson.state !== 'prompt' && lesson.state !== 'attempt')) return;
+  const s = answerStringOf('b');
+  if (!s) return;
+  const x0 = s.a.x, x1 = s.b.x, y = s.a.y + H * 0.17;
+  const hitX = x0 + (x1 - x0) * 0.15;
+  const shift = synth.outputLatency * 1000; // 對齊聽到的聲音
+  const xOf = (t) => (t >= now ? hitX + ((t - now) / BT_AHEAD) * (x1 - hitX) : hitX - ((now - t) / BT_PAST) * (hitX - x0));
+  ctx2d.save();
+  // 軌道與判定線
+  ctx2d.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx2d.lineWidth = 2;
+  ctx2d.beginPath();
+  ctx2d.moveTo(x0, y);
+  ctx2d.lineTo(x1, y);
+  ctx2d.stroke();
+  ctx2d.strokeStyle = '#fde68a';
+  ctx2d.lineWidth = 3;
+  ctx2d.beginPath();
+  ctx2d.moveTo(hitX, y - 22);
+  ctx2d.lineTo(hitX, y + 22);
+  ctx2d.stroke();
+  // 每一拍的刻度（含預備拍）
+  ctx2d.strokeStyle = 'rgba(255,255,255,0.2)';
+  ctx2d.lineWidth = 1;
+  for (let b = 0; b < COUNT_IN_BEATS + PHRASE_BEATS; b++) {
+    const t = beatRun.countStart + b * beatRun.beatMs + shift;
+    if (t < now - BT_PAST || t > now + BT_AHEAD) continue;
+    const x = xOf(t);
+    ctx2d.beginPath();
+    ctx2d.moveTo(x, y - 10);
+    ctx2d.lineTo(x, y + 10);
+    ctx2d.stroke();
+  }
+  // 目標拍：小段聲波＋圓點
+  for (const tt of beatRun.targets) {
+    const t = tt + shift;
+    if (t < now - BT_PAST || t > now + BT_AHEAD) continue;
+    const x = xOf(t);
+    ctx2d.beginPath();
+    ctx2d.arc(x, y, 9, 0, Math.PI * 2);
+    ctx2d.fillStyle = Math.abs(t - now) < 70 ? '#fde68a' : '#c7d2fe';
+    ctx2d.fill();
+  }
+  // 你撥的位置（扣掉校正的延遲；最近的目標拍 140ms 內是綠色）
+  for (const tap of beatTaps) {
+    const t = tap - beatOffset + shift;
+    if (t < now - BT_PAST) continue;
+    const ok = beatRun.targets.some((tt) => Math.abs(tt + shift - t) <= 140);
+    tapDot(xOf(t), y + 18, ok);
+  }
+  ctx2d.restore();
+}
+
 // 目標拍：圓圈往弦的中心縮，縮到弦上的那一刻撥（對齊聽到的聲音：加上音訊輸出延遲）
 function drawBeatTargets(now) {
   if (!beatRun || !lesson || (lesson.state !== 'prompt' && lesson.state !== 'attempt')) return;
@@ -1545,6 +1677,7 @@ function checkRhythm(now) {
   const stalled = rhythmTaps.length > 0 && now - rhythmTaps[rhythmTaps.length - 1] > exercise.waitMs(q);
   if (!full && !stalled) return;
   const res = lesson.answer(rhythmTaps.slice(), now);
+  rhythmShownTaps = rhythmTaps.slice();
   rhythmTaps = [];
   const s = answerStringOf('r');
   if (s) s.answer = res.correct ? 'right' : 'wrong';
@@ -1950,6 +2083,8 @@ function frame() {
   drawClearProgress();
   drawBeat();
   drawBeatTargets(now);
+  drawRhythmTimeline(now);
+  drawBeatTimeline(now);
   drawHud(now);
   drawCalibration(now);
 }
